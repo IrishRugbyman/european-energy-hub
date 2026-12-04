@@ -2,7 +2,8 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, useMemo } from 'react'
 import L from 'leaflet'
-import { MapContainer, TileLayer, useMap } from 'react-leaflet'
+import { MapContainer, Pane, useMap } from 'react-leaflet'
+import { VectorBasemap } from '@/components/map/VectorBasemap'
 import { X, ExternalLink } from 'lucide-react'
 import { api, type UsNgPlant } from '@/lib/api'
 
@@ -10,9 +11,6 @@ export const Route = createFileRoute('/us-plants')({
   component: UsPlantsDashboard,
 })
 
-const CARTO_DARK = 'https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png'
-const CARTO_LABELS = 'https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png'
-const CARTO_ATTR = '&copy; <a href="https://carto.com/">CARTO</a> &copy; OpenStreetMap contributors'
 
 // Size circle by sqrt(capacity) so area ~ capacity
 function radiusFor(mw: number | null | undefined): number {
@@ -165,8 +163,11 @@ function UsPlantsDashboard() {
           style={{ width: '100%', height: '100%' }}
           zoomControl={false}
         >
-          <TileLayer url={CARTO_DARK} attribution={CARTO_ATTR} />
-          <TileLayer url={CARTO_LABELS} />
+          <VectorBasemap part="base" />
+          {/* names above the basemap, below the plant markers (overlayPane is 400) */}
+          <Pane name="plants-labels" style={{ zIndex: 250, pointerEvents: 'none' }}>
+            <VectorBasemap part="labels" pane="plants-labels" />
+          </Pane>
           <PlantMarkers plants={plants} onSelect={setSelected} selected={selected} />
         </MapContainer>
       </div>

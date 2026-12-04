@@ -1,47 +1,12 @@
 import L from 'leaflet'
-import { MapContainer, TileLayer, Pane, useMap } from 'react-leaflet'
+import { MapContainer, Pane, useMap } from 'react-leaflet'
+import { VectorBasemap } from '@/components/map/VectorBasemap'
 import { useEffect, useRef } from 'react'
 import type { GeoJsonObject } from 'geojson'
 import type { UsStorageLatestRow } from '@/lib/api'
 
-const CARTO_NOLABELS = 'https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png'
-const CARTO_LABELS   = 'https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png'
-const CARTO_ATTR = '&copy; <a href="https://carto.com/">CARTO</a> &copy; OpenStreetMap contributors'
 
-export type UsGasColorMode = 'vs-avg' | 'implied-fill'
-
-// vs 5yr avg % -> color. Diverging: deep red (deficit) -> grey (neutral) -> deep green (surplus).
-function vsAvgColor(pct: number | null | undefined): string {
-  if (pct == null) return '#374151'
-  if (pct <= -20) return '#7f1d1d'
-  if (pct <= -10) return '#b91c1c'
-  if (pct <= -5)  return '#d97706'
-  if (pct <= -2)  return '#ca8a04'
-  if (pct <=  2)  return '#4b5563'
-  if (pct <=  5)  return '#4d7c0f'
-  if (pct <= 10)  return '#16a34a'
-  return '#15803d'
-}
-
-// Implied fill % (current vs 5yr max) -> color. Same scale as EU gas fill.
-function impliedFillColor(pct: number | null | undefined): string {
-  if (pct == null) return '#374151'
-  const v = Math.max(0, Math.min(100, pct))
-  if (v < 40)  return '#7f1d1d'
-  if (v < 55)  return '#b91c1c'
-  if (v < 70)  return '#d97706'
-  if (v < 80)  return '#ca8a04'
-  if (v < 88)  return '#65a30d'
-  if (v < 95)  return '#16a34a'
-  return '#15803d'
-}
-
-function resolveColor(row: UsStorageLatestRow | undefined, mode: UsGasColorMode): string {
-  if (!row) return '#374151'
-  return mode === 'implied-fill'
-    ? impliedFillColor(row.implied_fill_pct)
-    : vsAvgColor(row.vs_avg5_pct)
-}
+import { resolveColor, type UsGasColorMode } from '@/lib/usGasScales'
 
 interface Props {
   rows: UsStorageLatestRow[]
@@ -64,7 +29,7 @@ export function USGasMap({ rows, selected, onSelect, colorMode = 'vs-avg' }: Pro
       zoomControl={true}
       attributionControl={true}
     >
-      <TileLayer url={CARTO_NOLABELS} attribution={CARTO_ATTR} />
+      <VectorBasemap part="base" />
       {Object.keys(latestByRegion).length > 0 && (
         <USGasChoroLayer
           latestByRegion={latestByRegion}
@@ -73,8 +38,8 @@ export function USGasMap({ rows, selected, onSelect, colorMode = 'vs-avg' }: Pro
           colorMode={colorMode}
         />
       )}
-      <Pane name="labels" style={{ zIndex: 650 }}>
-        <TileLayer url={CARTO_LABELS} />
+      <Pane name="labels" style={{ zIndex: 650, pointerEvents: 'none' }}>
+        <VectorBasemap part="labels" pane="labels" />
       </Pane>
     </MapContainer>
   )
@@ -195,4 +160,3 @@ function USGasChoroLayer({
 }
 
 // Color scale exports for legend
-export { vsAvgColor, impliedFillColor }

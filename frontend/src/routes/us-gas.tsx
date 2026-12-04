@@ -14,7 +14,8 @@ import {
 } from 'recharts'
 import { X } from 'lucide-react'
 import { api, type UsStorageLatestRow, type UsPaceStats } from '@/lib/api'
-import { USGasMap, type UsGasColorMode, vsAvgColor, impliedFillColor } from '@/components/us-gas/USGasMap'
+import { USGasMap } from '@/components/us-gas/USGasMap'
+import { type UsGasColorMode, vsAvgColor, impliedFillColor } from '@/lib/usGasScales'
 
 export const Route = createFileRoute('/us-gas')({
   component: UsGasDashboard,

@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react'
 import { utilizationColor, priceDivergenceColor, zoneName } from '@/lib/scales'
 import type { CongestionRow, BorderFlowRow, DivergenceLatestRow } from '@/lib/api'
 
-export const ZONE_CENTROIDS: Record<string, [number, number]> = {
+const ZONE_CENTROIDS: Record<string, [number, number]> = {
   // Core CWE + Alpine
   'AT':      [47.5, 14.5],
   'BE':      [50.5,  4.5],

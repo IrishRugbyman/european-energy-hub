@@ -1241,7 +1241,7 @@ function PriceCalendarHeatmap({ daily }: { daily: { price_date: string; base_eur
   const endDate = new Date(daily[daily.length - 1].price_date)
 
   const weeks: { date: string; price: number | null; dayOfWeek: number; monthLabel?: string }[][] = []
-  let cur = new Date(startDate)
+  const cur = new Date(startDate)
   let currentWeek: typeof weeks[0] = []
   let prevMonth = -1
 

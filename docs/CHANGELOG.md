@@ -4,6 +4,67 @@
 
 - [2026-Q2](changelog/2026-Q2.md) - 108 entries, 2026-06-12 to 2026-06-28
 
+## 2026-12-05 - /hedge: TTF hedging-policy backtest; EUA at its true level
+
+**/hedge (Tools).** A flat industrial gas consumer, 19 policies evaluated on the same 48
+deliveries (2023-01 to 2026-12) on the real ICE TTF curve: spot (monthly index), monthly
+tranches over 3/6/12/18/24 months at 50/75/100 % hedged, and an annual budget fix at the Cal
+strip on the first trading day of October. Build-time module `analytics/hedge.py` -> four
+`hedge_*` tables; `GET /api/hedge` (policies, monthly and yearly costs) and
+`GET /api/hedge/purchases?policy=&delivery_month=` (the trades behind one month, 404 for an
+unknown policy or month). Page: KPI row (cost vs spot, dispersion, worst month, worst year
+vs budget), monthly cost vs spot and Cal budget, calendar years vs budget, the tranche
+scatter for any delivery month, and the sortable policy table.
+
+**Results (2023-26 deliveries).** Spot averaged 42.5 EUR/MWh (sigma 15.9). Every hedge cost
+more on average, because the window starts with hedges bought in the 2021-22 crisis: the
+Cal-23 budget was fixed at 167.8 against a 2023 spot average of 43.4. The 24-month ladder at
+50 % cost +4.9 EUR/MWh over spot but cut the monthly dispersion by a third (sigma 10.5) and
+the worst month from 98.6 to 81.6; at 100 % it costs +9.8 for the same sigma as spot. Short
+ladders (3-6 months) add dispersion, because they lock in the latest shock.
+
+**Data decisions.** The monthly index is the month contract's settlement on its expiry, two
+London business days before delivery (SEP-26 expired 2026-08-27, before the bank holiday;
+weekends-only arithmetic gave a day with no print). DB.nomics stops publishing some
+contracts weeks before expiry (MAR-26 on 2026-02-02) and keeps printing others after it
+(DEC-24 into 2025-11), so the index never takes a staler or later print: it falls back to
+the front-month history on the expiry date, then to a print at most two business days
+early, else the build raises. DB.nomics holds no contract that expired before late 2022,
+hence no deliveries before 2023. Not modelled: margin calls, transaction costs, basis,
+volume risk; stated on the page.
+
+**EUA.** The app's EUA was the CO2.L ETC close, 3-5 EUR below the allowance by 2026 (its
+entitlement per share decays with its fee). `/prices`, `/spreads` and the multi-zone spreads
+now use market-data's `load_eua_calibrated_daily` (ETC rescaled to the EEX auction level),
+and the refresh ingests `eex-eua-auctions`, whose fetcher had been frozen at 2025-12-15. Clean
+spark and dark spreads move by about -0.37 and -0.9 x the EUA correction (1-4 EUR/t), so by
+-0.4 to -1.5 and -1 to -3.6 EUR/MWh; the signal models refit on the next request.
+
+**Header nav rebuilt.** Twelve inline links overflowed the bar below ~1500 px and hid the
+right-hand ones (Hedging was off-screen at 1400). Now: Europe inline from 1024 px, US and Tools
+as dropdown menus with a one-line description per page (Europe joins them below 1024), the
+trigger naming the current page ("Tools / Hedging"), and a `⌘K` / `/` command palette with
+keyword search (`rebap` finds Imbalance, `eua` finds Prices). Site map and ranking moved to
+`lib/nav.ts`; the external links show only at 1536 px and up.
+
+**Basemap: CARTO raster -> vector, the freight fix.** All five maps (/power, /gas, /us-gas,
+/us-power, /us-plants) were showing CARTO's "API KEY REQUIRED" watermark: the keyless raster
+endpoint now serves it as a valid 200 PNG, so nothing errored. Replaced the two `TileLayer`s per
+map with a MapLibre vector basemap mounted as Leaflet layers (`VectorBasemap`, `lib/basemap.ts`),
+split into a base layer and a labels-only layer so place names still sit above the choropleth.
+Keyed with the freight CARTO key, OpenFreeMap fallback, maplibre in its own lazy chunk.
+
+**Lint restored.** ESLint had a config but none of its packages in `package.json`, so `npx
+eslint` fell through to a global v10 and crashed. Installed the toolchain as devDependencies,
+added `npm run lint`, and put lint and vitest in CI next to the build. 193 findings -> 0: 179
+were react-refresh on TanStack route files (rule off for `src/routes/**`, the router plugin
+owns their HMR); the colour helpers exported from map components moved to `lib/`; the rest
+were real: unstable `?? []` memo dependencies (hedge, prices, spreads), `Date.now()` during
+render (imbalance), a `let` that is never reassigned, an unused parameter.
+
+Tests: backend 250 -> 284 (`test_hedge.py` 24, `test_hedge_api.py` 10), frontend 139 -> 172
+(`lib/hedge.test.ts` 10, `lib/nav.test.ts` 14, `lib/basemap.test.ts` 9). Backend gained the `holidays` dependency.
+
 ## 2026-11-01 - Tools: option pricing and the vol surface, moved from quant-portfolio
 
 **Done.** `/pricing` (Black-Scholes and Greeks, CRR, spread options with Margrabe and Kirk,

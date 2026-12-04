@@ -24,6 +24,9 @@ export default defineConfig({
           if (id.includes('@tanstack/react-router')) return 'tanstack-router'
           if (id.includes('@tanstack/react-query')) return 'tanstack-query'
           if (id.includes('plotly')) return 'plotly'
+          // before the leaflet rule: '@maplibre/maplibre-gl-leaflet' contains 'leaflet', and landing
+          // maplibre in the leaflet chunk would defeat VectorBasemap's dynamic import (freight hit this)
+          if (id.includes('maplibre')) return 'maplibre'
           if (id.includes('leaflet')) return 'leaflet'
           if (id.includes('lucide-react')) return 'lucide'
           if (id.includes('recharts') || id.includes('/d3-') || id.includes('/d3/')) return 'recharts'

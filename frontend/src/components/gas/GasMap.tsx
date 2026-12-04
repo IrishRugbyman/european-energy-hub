@@ -1,5 +1,6 @@
 import L, { type Layer, type PathOptions, type LeafletMouseEvent } from 'leaflet'
-import { MapContainer, TileLayer, Pane, useMap } from 'react-leaflet'
+import { MapContainer, Pane, useMap } from 'react-leaflet'
+import { VectorBasemap } from '@/components/map/VectorBasemap'
 import { useEffect, useRef, type MutableRefObject } from 'react'
 import type { GeoJsonObject, Feature } from 'geojson'
 import { gasFillColor, gasDeficitColor, CHOROPLETH_FILL_OPACITY, CHOROPLETH_STROKE, CHOROPLETH_STROKE_WIDTH, countryName } from '@/lib/scales'
@@ -9,9 +10,6 @@ import { StorageFacilitiesLayer } from './StorageFacilitiesLayer'
 
 // Three-layer approach: no-labels base -> GeoJSON choropleth -> labels on top.
 // This avoids the double-border mismatch between tile country outlines and GeoJSON polygons.
-const CARTO_NOLABELS = 'https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png'
-const CARTO_LABELS   = 'https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png'
-const CARTO_ATTR = '&copy; <a href="https://carto.com/">CARTO</a> &copy; OpenStreetMap contributors'
 
 export type GasColorMode = 'fill' | 'deficit'
 
@@ -43,7 +41,7 @@ export function GasMap({ rows, selected, onSelect, colorMode = 'fill', showFlows
       attributionControl={true}
     >
       {/* Base: terrain + ocean, no country outlines */}
-      <TileLayer url={CARTO_NOLABELS} attribution={CARTO_ATTR} />
+      <VectorBasemap part="base" />
       {/* Choropleth fills - GeoJSON is sole source of country borders */}
       {Object.keys(latestByCC).length > 0 && (
         <GasChoroLayer latestByCC={latestByCC} selected={selected} onSelect={onSelect} colorMode={colorMode} />
@@ -62,8 +60,8 @@ export function GasMap({ rows, selected, onSelect, colorMode = 'fill', showFlows
         <StorageFacilitiesLayer facilities={facilityRows} latestByCC={latestByCC} />
       )}
       {/* Labels on top of choropleth fills */}
-      <Pane name="labels" style={{ zIndex: 650 }}>
-        <TileLayer url={CARTO_LABELS} />
+      <Pane name="labels" style={{ zIndex: 650, pointerEvents: 'none' }}>
+        <VectorBasemap part="labels" pane="labels" />
       </Pane>
     </MapContainer>
   )

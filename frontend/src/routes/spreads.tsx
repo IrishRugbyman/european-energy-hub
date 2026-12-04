@@ -1123,7 +1123,7 @@ function SpreadsDashboard() {
     staleTime: 15 * 60 * 1000,
   })
 
-  const rows = data?.rows ?? []
+  const rows = useMemo(() => data?.rows ?? [], [data])
   const cssNow = latest(rows, 'css')
   const cdsNow = latest(rows, 'cds')
   const fssNow = latest(rows, 'fss')
@@ -5247,7 +5247,7 @@ function HydroBalanceSection() {
   })
 
   // Default to the most hydro-driven market that has a meaningful fit.
-  const countries = data?.countries ?? []
+  const countries = useMemo(() => data?.countries ?? [], [data])
   const defaultCc = countries.find((c) => Math.abs(c.corr) >= 0.4)?.country
     ?? countries[0]?.country ?? 'NO'
   const [cc, setCc] = useState<string>(defaultCc)

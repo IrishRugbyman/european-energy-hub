@@ -42,6 +42,14 @@ jobs:
         working-directory: frontend
         run: npm ci --ignore-scripts
 
+      - name: ESLint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Unit tests
+        working-directory: frontend
+        run: npx vitest run
+
       - name: TypeScript check + Vite build
         working-directory: frontend
         run: npm run build

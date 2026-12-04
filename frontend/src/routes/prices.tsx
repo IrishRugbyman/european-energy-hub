@@ -1408,13 +1408,14 @@ function LngArbSection() {
   })
 
   // Show last 3 years of data to avoid the 2022 spike dominating the y-axis
+  const sourceRows = data?.rows
   const displayRows = useMemo<LngArbPoint[]>(() => {
-    if (!data?.rows) return []
+    if (!sourceRows) return []
     const cutoff = new Date()
     cutoff.setFullYear(cutoff.getFullYear() - 3)
     const cutStr = cutoff.toISOString().slice(0, 10)
-    return data.rows.filter((r) => r.date >= cutStr)
-  }, [data?.rows])
+    return sourceRows.filter((r) => r.date >= cutStr)
+  }, [sourceRows])
 
   return (
     <div className="bg-card border border-border rounded-lg p-4 mb-4">
@@ -1783,7 +1784,7 @@ function PricesDashboard() {
     staleTime: 6 * 60 * 60 * 1000,
   })
 
-  const rows = data?.rows ?? []
+  const rows = useMemo(() => data?.rows ?? [], [data])
   const curveRows = curveData?.rows ?? []
 
   // Compute 2yr percentile ranks for each series

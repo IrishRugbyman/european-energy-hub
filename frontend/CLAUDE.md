@@ -13,6 +13,7 @@ react-leaflet + Leaflet, recharts, lucide-react. `npm`, not bun or pnpm. No deck
 npm install
 npm run dev      # :5173, proxies /api -> :8004
 npm test         # vitest run
+npm run lint     # eslint . (flat config, eslint.config.js); CI runs lint + vitest + build
 npm run build    # tsc -b && vite build -> dist/ (nginx root, no reload needed)
 ```
 
@@ -24,11 +25,15 @@ npm run build    # tsc -b && vite build -> dist/ (nginx root, no reload needed)
 **generated** - never hand-edit it. Adding a route: create the file, then
 `npx vite build --emptyOutDir=false` before `npm run build` to regenerate the tree.
 
-Nav lives in the `NAV` array in `src/routes/__root.tsx`, tagged `group: 'EU' | 'US'`. The
-desktop bar inserts a divider wherever the group changes and the mobile sheet renders the
-same array grouped under headings, so a new dashboard is one entry in that array, not two
-lists to keep in sync. `__root.tsx` also owns the About modal (which lists every data source
-and map attribution: update it when a source is added) and the 404 component.
+The site map lives in `NAV_ITEMS` in `src/lib/nav.ts` (route, label, group `EU | US | Tools`,
+one-line description, search keywords), with `activeItem`, `searchNav` and `cycleIndex`
+unit-tested beside it. `components/nav/SiteNav.tsx` renders it four ways from that one list:
+Europe inline from `lg`, a dropdown menu per group below that (the trigger shows
+"Group / Page" when the current route is inside it; ARIA menu pattern with arrows, Home/End,
+Esc and outside-click), a command palette on `⌘K` / `Ctrl K` / `/` (combobox + listbox, focus
+returns to the opener only on dismiss), and the grouped mobile sheet. A new page is one entry
+in `NAV_ITEMS` plus its icon in `ICONS`. `__root.tsx` keeps the About modal (which lists every
+data source and map attribution: update it when a source is added) and the 404 component.
 
 `/map` redirects to `/power`, which is the live unified price + generation dashboard. The
 root CLAUDE.md describes the redirect in the opposite direction; the code is the truth here.
@@ -63,7 +68,9 @@ permanent red line accumulate in the network log on every selection.
 
 ## Pure logic lives in `src/lib/` and is unit-tested
 
-`scales.ts` is the design system for data: every choropleth colour ramp
+`scales.ts` is the design system for data (with `zoneColor.ts`, `usPowerScales.ts` and
+`usGasScales.ts` holding the per-map fill functions, moved out of the map components so those
+files export only components, which the react-refresh lint rule enforces): every choropleth colour ramp
 (`powerPriceColor`, `renewablePctColor`, `carbonIntensityColor`, `utilizationColor`, ...),
 the zone and country name maps, `ZONE_SIBLINGS`, `ZONE_TO_HYDRO_COUNTRY`, `FUEL_PALETTE`,
 IPCC `EMISSION_FACTORS`, and the `MapMetric` type. `island.ts` holds the gap-preserving
@@ -99,8 +106,16 @@ rebuilding the layer. Everything outside the map is normal declarative React.
   only, and a tooltip that states the reason rather than the symptom. They must never render
   in the `#374151` missing-data grey: "no market exists" and "the fetch failed" cannot look
   alike.
-- Map labels ride in a `Pane` at `zIndex: 650` above the choropleth (Carto dark, no-labels
-  base + labels-only overlay).
+- **Basemap is vector, not raster.** CARTO watermarks its keyless raster tiles ("API KEY
+  REQUIRED", served as HTTP 200 PNGs, so nothing errors) and is retiring raster. Every map
+  mounts `components/map/VectorBasemap.tsx` twice: `part="base"` under the overlays and
+  `part="labels"` inside a `Pane` at `zIndex: 650` (`pointerEvents: 'none'`) so place names stay
+  above the choropleth. `lib/basemap.ts` fetches CARTO dark-matter once per page, splits it by
+  layer *type* (symbol vs the rest), threads `VITE_CARTO_KEY` (in `.env`, same key as freight)
+  through every CARTO URL, rejects a 200 that is not a style document, and falls back to
+  OpenFreeMap. Mirrors freight's `lib/basemap.ts`. maplibre-gl is dynamically imported into its
+  own chunk: the `maplibre` rule in `vite.config.ts` must stay above the `leaflet` rule, since
+  `@maplibre/maplibre-gl-leaflet` contains "leaflet". Never add a `TileLayer` back.
 - GeoJSON assets live in `public/geo/` and are vendored, not generated at build time. The
   curl + script recipes and the electricitymaps -> ENTSO-E zone name mapping are in
   `geo-README.md`.

@@ -77,6 +77,9 @@ function ImbalanceDashboard() {
     staleTime: 60 * 60 * 1000,
   })
 
+  // wall clock read once at mount (a lazy initialiser, not a render-time impure call):
+  // staleness and lag are stated in whole days, a page left open does not need ticking
+  const [now] = useState(() => Date.now())
   const latest = data?.latest
   const recent = data?.recent ?? []
   const daily = data?.daily ?? []
@@ -85,14 +88,14 @@ function ImbalanceDashboard() {
   const dailyChart = buildDailyChart(daily, window)
 
   const isStale = data?.as_of
-    ? (Date.now() - new Date(data.as_of).getTime()) > 48 * 3600 * 1000
+    ? (now - new Date(data.as_of).getTime()) > 48 * 3600 * 1000
     : false
 
   // Quality-assured reBAP structurally lags ~2 weeks at the source (Netztransparenz) - this is
   // a publication characteristic, not a refresh-pipeline problem, so it gets its own neutral
   // note rather than sharing the amber "may be stale" banner below.
   const lagDays = latest?.current_ts
-    ? Math.floor((Date.now() - new Date(latest.current_ts).getTime()) / 86400000)
+    ? Math.floor((now - new Date(latest.current_ts).getTime()) / 86400000)
     : null
   const latestDateStr = latest?.current_ts ? latest.current_ts.slice(0, 10) : null
 

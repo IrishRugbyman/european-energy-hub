@@ -13,14 +13,8 @@ import {
 } from 'recharts'
 import { X } from 'lucide-react'
 import { api, type UsPowerRegionLatest, type UsPowerHourlyPoint } from '@/lib/api'
-import {
-  USPowerMap,
-  type UsPowerColorMode,
-  computeRePct,
-  ngPctColor,
-  rePctColor,
-  totalMwhColor,
-} from '@/components/us-power/USPowerMap'
+import { USPowerMap } from '@/components/us-power/USPowerMap'
+import { type UsPowerColorMode, computeRePct, ngPctColor, rePctColor, totalMwhColor } from '@/lib/usPowerScales'
 
 export const Route = createFileRoute('/us-power')({
   component: UsPowerDashboard,
