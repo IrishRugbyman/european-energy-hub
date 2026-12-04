@@ -19,6 +19,7 @@ import { Route as PricesRouteImport } from './routes/prices'
 import { Route as PowerRouteImport } from './routes/power'
 import { Route as MapRouteImport } from './routes/map'
 import { Route as ImbalanceRouteImport } from './routes/imbalance'
+import { Route as HedgeRouteImport } from './routes/hedge'
 import { Route as GenerationRouteImport } from './routes/generation'
 import { Route as GasRouteImport } from './routes/gas'
 import { Route as IndexRouteImport } from './routes/index'
@@ -73,6 +74,11 @@ const ImbalanceRoute = ImbalanceRouteImport.update({
   path: '/imbalance',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HedgeRoute = HedgeRouteImport.update({
+  id: '/hedge',
+  path: '/hedge',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const GenerationRoute = GenerationRouteImport.update({
   id: '/generation',
   path: '/generation',
@@ -93,6 +99,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/gas': typeof GasRoute
   '/generation': typeof GenerationRoute
+  '/hedge': typeof HedgeRoute
   '/imbalance': typeof ImbalanceRoute
   '/map': typeof MapRoute
   '/power': typeof PowerRoute
@@ -108,6 +115,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/gas': typeof GasRoute
   '/generation': typeof GenerationRoute
+  '/hedge': typeof HedgeRoute
   '/imbalance': typeof ImbalanceRoute
   '/map': typeof MapRoute
   '/power': typeof PowerRoute
@@ -124,6 +132,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/gas': typeof GasRoute
   '/generation': typeof GenerationRoute
+  '/hedge': typeof HedgeRoute
   '/imbalance': typeof ImbalanceRoute
   '/map': typeof MapRoute
   '/power': typeof PowerRoute
@@ -141,6 +150,7 @@ export interface FileRouteTypes {
     | '/'
     | '/gas'
     | '/generation'
+    | '/hedge'
     | '/imbalance'
     | '/map'
     | '/power'
@@ -156,6 +166,7 @@ export interface FileRouteTypes {
     | '/'
     | '/gas'
     | '/generation'
+    | '/hedge'
     | '/imbalance'
     | '/map'
     | '/power'
@@ -171,6 +182,7 @@ export interface FileRouteTypes {
     | '/'
     | '/gas'
     | '/generation'
+    | '/hedge'
     | '/imbalance'
     | '/map'
     | '/power'
@@ -187,6 +199,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   GasRoute: typeof GasRoute
   GenerationRoute: typeof GenerationRoute
+  HedgeRoute: typeof HedgeRoute
   ImbalanceRoute: typeof ImbalanceRoute
   MapRoute: typeof MapRoute
   PowerRoute: typeof PowerRoute
@@ -271,6 +284,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ImbalanceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/hedge': {
+      id: '/hedge'
+      path: '/hedge'
+      fullPath: '/hedge'
+      preLoaderRoute: typeof HedgeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/generation': {
       id: '/generation'
       path: '/generation'
@@ -299,6 +319,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   GasRoute: GasRoute,
   GenerationRoute: GenerationRoute,
+  HedgeRoute: HedgeRoute,
   ImbalanceRoute: ImbalanceRoute,
   MapRoute: MapRoute,
   PowerRoute: PowerRoute,

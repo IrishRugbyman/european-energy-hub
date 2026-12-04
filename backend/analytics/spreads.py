@@ -60,7 +60,7 @@ def _build_spreads(start: date, end: date) -> pd.DataFrame:
     )
 
     try:
-        inputs = load_spread_inputs("DE-LU", start, end)
+        inputs = load_spread_inputs("DE-LU", start, end, eua_calibrated=True)
     except Exception:
         return empty
 
@@ -111,7 +111,7 @@ _NBP_MWH_PER_MMBTU = 0.29307  # 1 MMBtu = 293.07 kWh = 0.29307 MWh
 
 def _build_prices(start: date, end: date) -> pd.DataFrame:
     from loaders._base import _query, get_read_conn
-    from loaders.carbon import load_coal_daily, load_eua_daily
+    from loaders.carbon import load_coal_daily, load_eua_calibrated_daily
     from loaders.fx import load_eur_usd_daily
     from loaders.gas import load_nbp_daily, load_ttf_daily
 
@@ -130,7 +130,7 @@ def _build_prices(start: date, end: date) -> pd.DataFrame:
     series: dict[str, pd.Series] = {}
     for name, loader in [
         ("ttf_eur_mwh", lambda: load_ttf_daily(start, end)),
-        ("eua_eur_t", lambda: load_eua_daily(start, end)),
+        ("eua_eur_t", lambda: load_eua_calibrated_daily(start, end)),
         ("coal_usd_t", lambda: load_coal_daily(start, end)),
     ]:
         try:
@@ -220,7 +220,7 @@ def _build_multi_zone_spreads(start: date, end: date) -> pd.DataFrame:
 
     for zone in SPREAD_ZONES:
         try:
-            inputs = load_spread_inputs(zone, start, end)
+            inputs = load_spread_inputs(zone, start, end, eua_calibrated=True)
         except Exception:
             continue
         if inputs.empty:

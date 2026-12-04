@@ -1393,7 +1393,65 @@ export interface MertonResult {
   nb_paths: number
 }
 
+
+// ---- /hedge: TTF hedging-policy backtest (backend analytics/hedge.py) ----
+
+export interface HedgePolicy {
+  policy: string
+  family: 'spot' | 'ladder' | 'budget' | string
+  horizon_m: number
+  ratio: number
+  label: string
+  mean_cost: number | null
+  std_cost: number | null
+  max_cost: number | null
+  min_cost: number | null
+  vs_spot: number | null
+  max_year_vs_budget: number | null
+  mean_year_vs_budget: number | null
+  n_months: number | null
+}
+
+export interface HedgeMonth {
+  delivery_month: string
+  spot: number
+  budget: number
+  costs: Record<string, number>
+}
+
+export interface HedgeYear {
+  year: number
+  spot: number
+  budget: number
+  costs: Record<string, number>
+}
+
+export interface HedgeResponse {
+  as_of: string | null
+  policies: HedgePolicy[]
+  months: HedgeMonth[]
+  years: HedgeYear[]
+}
+
+export interface HedgePurchase {
+  trade_date: string
+  price: number
+  share: number
+}
+
+export interface HedgePurchasesResponse {
+  policy: string
+  delivery_month: string
+  spot: number | null
+  purchases: HedgePurchase[]
+}
+
 export const api = {
+  hedge: () => get<HedgeResponse>('/hedge'),
+  hedgePurchases: (policy: string, deliveryMonth: string) =>
+    get<HedgePurchasesResponse>(
+      `/hedge/purchases?policy=${encodeURIComponent(policy)}&delivery_month=${encodeURIComponent(deliveryMonth)}`,
+    ),
   meta: () => get<MetaResponse>('/meta'),
   health: () => get<{ ok: boolean; refreshed_at_gas: string | null }>('/health'),
   gasMap: () => get<GasMapResponse>('/gas/map'),

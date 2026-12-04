@@ -16,6 +16,42 @@ import pytest
 from fastapi.testclient import TestClient
 
 
+def hedge_fixture_curve():
+    """ICE-shaped TTF curve for 2023 deliveries: month m of 2023 settles 100 + m on every
+    business day from 2021-01-01 to its expiry, and 80 on the expiry day; CAL-23 is 90."""
+    import pandas as pd
+    from analytics.hedge import ttf_month_expiry
+
+    months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+    rows = []
+    for m in range(1, 13):
+        label = f"{months[m - 1]}-23"
+        expiry = ttf_month_expiry(date(2023, m, 1))
+        d = date(2021, 1, 1)
+        while d <= expiry:
+            if d.weekday() < 5:
+                rows.append((d, label, 80.0 if d == expiry else 100.0 + m))
+            d += timedelta(days=1)
+    d = date(2021, 1, 1)
+    while d <= date(2022, 12, 30):
+        if d.weekday() < 5:
+            rows.append((d, "CAL-23", 90.0))
+        d += timedelta(days=1)
+    curve = pd.DataFrame(rows, columns=["price_date", "contract", "settlement"])
+    return curve, pd.Series(dtype=float), ttf_month_expiry(date(2023, 12, 1))
+
+
+def _seed_hedge(conn) -> None:
+    """Hedge tables built by the real backtest on the fixture curve (12 deliveries, 2023)."""
+    from analytics.hedge import run_backtest
+
+    curve, front, last = hedge_fixture_curve()
+    for name, df in run_backtest(curve, front, last).items():
+        conn.register("_h", df)
+        conn.execute(f"CREATE TABLE {name} AS SELECT * FROM _h")
+        conn.unregister("_h")
+
+
 def _seed_db(path: str) -> None:
     conn = duckdb.connect(path)
 
@@ -1111,6 +1147,7 @@ def _seed_db(path: str) -> None:
                 [_cc, str(_wd), _bal + (_wi % 10), _price + (_wi % 7)],
             )
 
+    _seed_hedge(conn)
     conn.close()
 
 

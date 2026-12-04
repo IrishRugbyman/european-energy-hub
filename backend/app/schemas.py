@@ -2386,3 +2386,56 @@ class PeakOffpeakResponse(BaseModel):
     inversion_onset: dict  # zone -> first month with spread < 0 (str | None)
     current_spread: dict  # zone -> latest month spread
     as_of: str
+
+
+# ---------------------------------------------------------------- /hedge
+
+
+class HedgePolicy(BaseModel):
+    policy: str
+    family: str  # spot | ladder | budget
+    horizon_m: int
+    ratio: float
+    label: str
+    mean_cost: float | None  # EUR/MWh, volume-weighted (days in month)
+    std_cost: float | None  # EUR/MWh, monthly cost dispersion
+    max_cost: float | None
+    min_cost: float | None
+    vs_spot: float | None  # mean cost minus mean spot, EUR/MWh (positive = hedging cost)
+    max_year_vs_budget: float | None  # worst |calendar-year cost - Cal budget|, EUR/MWh
+    mean_year_vs_budget: float | None
+    n_months: int | None
+
+
+class HedgeMonth(BaseModel):
+    delivery_month: str
+    spot: float
+    budget: float
+    costs: dict[str, float]  # policy -> EUR/MWh
+
+
+class HedgeYear(BaseModel):
+    year: int
+    spot: float
+    budget: float
+    costs: dict[str, float]
+
+
+class HedgeResponse(BaseModel):
+    as_of: str | None
+    policies: list[HedgePolicy]
+    months: list[HedgeMonth]
+    years: list[HedgeYear]  # full calendar years only
+
+
+class HedgePurchase(BaseModel):
+    trade_date: str
+    price: float
+    share: float  # share of the month's volume fixed by this trade
+
+
+class HedgePurchasesResponse(BaseModel):
+    policy: str
+    delivery_month: str
+    spot: float | None
+    purchases: list[HedgePurchase]

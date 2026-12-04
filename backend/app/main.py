@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from slowapi import Limiter
@@ -119,6 +119,12 @@ from .schemas import (
     GenTrendsResponse,
     GenZoneResponse,
     HealthResponse,
+    HedgeMonth,
+    HedgePolicy,
+    HedgePurchase,
+    HedgePurchasesResponse,
+    HedgeResponse,
+    HedgeYear,
     HoldingPeriodResponse,
     HoldingPeriodRow,
     HourlyProfilePoint,
@@ -2028,6 +2034,110 @@ def prices_curve():
         for r in df.itertuples()
     ]
     return TtfCurveResponse(as_of=as_of, rows=rows)
+
+
+@app.get("/api/hedge", response_model=HedgeResponse)
+def hedge():
+    """TTF hedging-policy backtest for a flat industrial consumer (built by refresh.py).
+
+    Every policy is evaluated on the same delivery months; see analytics/hedge.py for the
+    policy definitions, the monthly index and what is not modelled.
+    """
+    as_of = _meta_val("refreshed_at_spreads")
+    summary = db.query("SELECT * FROM hedge_summary")
+    monthly = db.query(
+        "SELECT policy, delivery_month, cost, spot, budget FROM hedge_monthly "
+        "ORDER BY delivery_month"
+    )
+    yearly = db.query(
+        "SELECT policy, year, cost, spot, budget FROM hedge_yearly WHERE n_months = 12 "
+        "ORDER BY year"
+    )
+    if summary.empty or monthly.empty:
+        return HedgeResponse(as_of=as_of, policies=[], months=[], years=[])
+
+    policies = [
+        HedgePolicy(
+            policy=str(r.policy),
+            family=str(r.family),
+            horizon_m=int(r.horizon_m),
+            ratio=float(r.ratio),
+            label=str(r.label),
+            mean_cost=_float(r.mean_cost),
+            std_cost=_float(r.std_cost),
+            max_cost=_float(r.max_cost),
+            min_cost=_float(r.min_cost),
+            vs_spot=_float(r.vs_spot),
+            max_year_vs_budget=_float(r.max_year_vs_budget),
+            mean_year_vs_budget=_float(r.mean_year_vs_budget),
+            n_months=None if pd.isna(r.n_months) else int(r.n_months),
+        )
+        for r in summary.itertuples()
+    ]
+
+    def pivot(df: pd.DataFrame, key: str) -> list[tuple]:
+        out = []
+        for k, g in df.groupby(key, sort=True):
+            costs = {
+                str(p): round(float(c), 4) for p, c in zip(g["policy"], g["cost"], strict=True)
+            }
+            out.append((k, float(g["spot"].iloc[0]), float(g["budget"].iloc[0]), costs))
+        return out
+
+    months = [
+        HedgeMonth(
+            delivery_month=str(pd.Timestamp(k).date()),
+            spot=round(s, 4),
+            budget=round(b, 4),
+            costs=c,
+        )
+        for k, s, b, c in pivot(monthly, "delivery_month")
+    ]
+    years = (
+        [
+            HedgeYear(year=int(k), spot=round(s, 4), budget=round(b, 4), costs=c)
+            for k, s, b, c in pivot(yearly, "year")
+        ]
+        if not yearly.empty
+        else []
+    )
+    return HedgeResponse(as_of=as_of, policies=policies, months=months, years=years)
+
+
+@app.get("/api/hedge/purchases", response_model=HedgePurchasesResponse)
+def hedge_purchases(
+    policy: str = Query(..., max_length=32),
+    delivery_month: str = Query(..., pattern=r"^\d{4}-\d{2}-01$"),
+):
+    """The trades one policy made to fix one delivery month, with that month's index."""
+    known = db.query("SELECT policy FROM hedge_summary WHERE policy = ?", [policy])
+    if known.empty:
+        raise HTTPException(status_code=404, detail=f"unknown hedge policy {policy!r}")
+    spot_df = db.query(
+        "SELECT spot FROM hedge_monthly WHERE policy = ? AND delivery_month = CAST(? AS DATE)",
+        [policy, delivery_month],
+    )
+    if spot_df.empty:
+        raise HTTPException(status_code=404, detail=f"no delivery month {delivery_month}")
+    df = db.query(
+        "SELECT trade_date, price, share FROM hedge_purchases "
+        "WHERE policy = ? AND delivery_month = CAST(? AS DATE) ORDER BY trade_date",
+        [policy, delivery_month],
+    )
+    purchases = [
+        HedgePurchase(
+            trade_date=str(pd.Timestamp(r.trade_date).date()),
+            price=round(float(r.price), 4),
+            share=float(r.share),
+        )
+        for r in df.itertuples()
+    ]
+    return HedgePurchasesResponse(
+        policy=policy,
+        delivery_month=delivery_month,
+        spot=_float(spot_df["spot"].iloc[0]),
+        purchases=purchases,
+    )
 
 
 @app.get("/api/prices/curve/snapshots", response_model=TtfCurveSnapshotsResponse)

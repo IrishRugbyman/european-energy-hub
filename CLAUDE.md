@@ -5,7 +5,8 @@ Standalone live web app at **energy.lbzgiu.xyz**. Five dashboards:
 modes: Price/Range/Neg-hrs/2yr-rank + Renewable%/Dominant-fuel; interconnections toggle; unified zone
 panel with price stats, fuel breakdown, 48h price chart, daily gen+RE% trend, daily price range),
 **/spreads** (CSS/CDS/FSS spark/dark spread analytics), **/prices** (TTF/EUA/coal/HH commodity charts),
-**/imbalance** (German reBAP imbalance prices, Netztransparenz), plus the US cluster (/us-gas, /us-power,
+**/imbalance** (German reBAP imbalance prices, Netztransparenz), **/hedge** (TTF hedging-policy
+backtest for an industrial consumer, under Tools), plus the US cluster (/us-gas, /us-power,
 /us-plants). The unified map lives at **/power**; `/map` redirects to it. `/generation` is its own
 route. Sister site to freight.lbzgiu.xyz, same stack and conventions.
 
@@ -70,7 +71,9 @@ FastAPI + DuckDB + uv venv. Nginx + certbot TLS. Cloudflare proxy.
   `nrv_dev_lag1` feature in `compute_rebap_signal`'s reBAP trend-deviation signal (Phase 86).
 - EDF SEI (opendata.edf.fr) - Corsica (FR-COR) generation mix + subsea cable imports. See below.
 - TTF front-month: ICE via DB.nomics
-- EUA: yfinance CO2.L
+- EUA: EEX primary-auction clearing prices for the level, applied to the daily moves of the
+  CO2.L physical ETC (yfinance), whose EUA entitlement per share decays with its fee (raw CO2.L
+  was 3-5 EUR below the allowance by 2026). `load_eua_calibrated_daily` in market-data.
 - Coal API2: IMF via DB.nomics
 - Henry Hub: CME NYMEX via yfinance
 

@@ -31,7 +31,7 @@ advertise it.
 
 **Build-time** (`gas`, `lng`, `power`, `spreads`, `flows`, `generation`, `island`,
 `imbalance.build_imbalance_tables`, `congestion`, `gas_flows`, `divergence`, `hydro`,
-`hydro_balance`, `us_gas`, `us_power`, `us_plants`, `battery`, `heat_risk`): called only by
+`hydro_balance`, `us_gas`, `us_power`, `us_plants`, `battery`, `heat_risk`, `hedge`): called only by
 `refresh.py`. They read the **PostgreSQL `market_data`** DB through the market-data loaders
 (`from loaders._base import get_read_conn, _query`) and return `dict[str, DataFrame]` that a
 `_write_*` helper in refresh.py persists. They must never touch energy_hub.duckdb.
@@ -156,10 +156,11 @@ noise first.
 
 ## Gotchas
 
-- **`energy-refresh.timer` declares `Requires=energy-refresh.service`**, so
-  `systemctl stop energy-refresh.service` (the natural response to a stuck run) silently
-  stops the timer too. Always `systemctl start energy-refresh.timer` afterwards and confirm
-  a NEXT elapse in `systemctl list-timers`.
+- **`energy-refresh.timer` must not declare `Requires=energy-refresh.service`.** It used to,
+  which made `systemctl stop energy-refresh.service` (the natural response to a stuck run)
+  silently stop the timer too, and started the service at boot. Removed (see
+  `~/ops/fix-timer-requires.sh`; the live unit matched the repo copy on 2026-12-04). After
+  stopping a stuck run, still confirm a NEXT elapse in `systemctl list-timers`.
 - `TimeoutStartSec=3600` on the refresh unit exists because the rebuild phase makes unbounded
   HTTP calls (Open-Meteo, EIA) with no per-request timeout; without it a hung external API
   leaves the unit "activating" forever and the timer reports no next elapse.
@@ -177,3 +178,11 @@ noise first.
   so a new committed input under `data/` needs its own negation line or it will vanish.
 - Nothing in `data/` except the two committed JSON inputs is reproducible from git; it comes
   back by running `refresh.py`.
+- `analytics/hedge.py` (the `/hedge` TTF hedging-policy backtest) **raises** on a data hole
+  (a missing monthly index or tranche price) rather than shrinking a hedge silently;
+  `refresh.py` catches that, logs a warning and writes the four `hedge_*` tables empty, so
+  one bad DB.nomics day cannot take the whole refresh down. ICE TTF expiry uses the London
+  calendar (`holidays.UK(subdiv="ENG")`): SEP-26 expired 2026-08-27, before the bank holiday.
+- EUA everywhere in this app is `load_eua_calibrated_daily` (the CO2.L ETC rescaled to the
+  EEX auction level), via `load_spread_inputs(..., eua_calibrated=True)` and `_build_prices`.
+  The raw `load_eua_daily` is the ETC and sits 3-5 EUR below the allowance by 2026.

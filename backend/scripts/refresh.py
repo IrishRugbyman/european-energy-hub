@@ -42,6 +42,7 @@ from analytics.gas import build_facilities_table, build_storage_tables
 from analytics.gas_flows import build_gas_flows_tables
 from analytics.generation import build_generation_tables, compute_forecast_accuracy
 from analytics.heat_risk import build_heat_risk_tables
+from analytics.hedge import build_hedge_tables
 from analytics.hydro import build_hydro_tables
 from analytics.hydro_balance import build_hydro_price_balance
 from analytics.imbalance import build_imbalance_tables
@@ -69,6 +70,8 @@ INGEST_FETCHERS = [
     "eia-natgas",
     "eia-natgas-storage",
     "eua-carbon",
+    # EEX primary auctions set the EUA level (load_eua_calibrated_daily rescales CO2.L)
+    "eex-eua-auctions",
     "coal-api2",
     "entso-e-prices",
     "entso-e-ntc",
@@ -166,6 +169,13 @@ def rebuild(skip_ingest: bool = False) -> None:
     logger.info("Building spreads/prices tables from market_data (PostgreSQL)...")
     spreads_tables = build_spreads_tables()
 
+    logger.info("Building TTF hedging-policy backtest from market_data (PostgreSQL)...")
+    try:
+        hedge_tables = build_hedge_tables()
+    except Exception as exc:  # a data hole must not take the whole refresh down
+        logger.warning(f"hedge backtest failed, tables left empty: {exc!r}")
+        hedge_tables = {}
+
     logger.info("Building cross-border flows from market_data (PostgreSQL)...")
     flows_tables = build_flows_tables()
 
@@ -227,6 +237,7 @@ def rebuild(skip_ingest: bool = False) -> None:
         _write_power_correlations(conn, power_corr)
         _write_divergence(conn, divergence_tables)
         _write_spreads(conn, spreads_tables)
+        _write_hedge(conn, hedge_tables)
         _write_flows(conn, flows_tables)
         _write_generation(conn, generation_tables)
         _write_island(conn, island_tables)
@@ -633,6 +644,35 @@ def _write_spreads(conn: duckdb.DuckDBPyConnection, tables: dict) -> None:
         f"spreads: {len(spreads)} daily rows, prices: {len(prices)} daily rows, "
         f"multi-zone: {n_multi} rows, ttf-curve: {n_curve} contracts, ttf-snapshots: {n_snaps} rows"
     )
+
+
+_HEDGE_SCHEMAS = {
+    "hedge_summary": """
+        policy VARCHAR, family VARCHAR, horizon_m INTEGER, ratio REAL, label VARCHAR,
+        mean_cost REAL, std_cost REAL, max_cost REAL, min_cost REAL, vs_spot REAL,
+        max_year_vs_budget REAL, mean_year_vs_budget REAL, n_months INTEGER""",
+    "hedge_monthly": """
+        policy VARCHAR, delivery_month DATE, days INTEGER, cost REAL, spot REAL, budget REAL""",
+    "hedge_yearly": """
+        policy VARCHAR, year INTEGER, cost REAL, spot REAL, budget REAL, n_months INTEGER""",
+    "hedge_purchases": """
+        policy VARCHAR, delivery_month DATE, trade_date DATE, price REAL, share DOUBLE""",
+}
+
+
+def _write_hedge(conn: duckdb.DuckDBPyConnection, tables: dict) -> None:
+    """Hedging backtest tables; always created, empty when the build failed."""
+    counts = {}
+    for name, cols in _HEDGE_SCHEMAS.items():
+        conn.execute(f"CREATE OR REPLACE TABLE {name} ({cols})")
+        df = tables.get(name)
+        if df is not None and not df.empty:
+            names = [c.split()[0] for c in cols.replace("\n", " ").split(",")]
+            conn.register("_h", df[names])
+            conn.execute(f"INSERT INTO {name} SELECT * FROM _h")
+            conn.unregister("_h")
+            counts[name] = len(df)
+    logger.info(f"hedge: {counts or 'no data'}")
 
 
 def _write_gas_flows(conn: duckdb.DuckDBPyConnection, tables: dict) -> None:
