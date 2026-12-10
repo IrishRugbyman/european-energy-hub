@@ -24,7 +24,7 @@ from quant_lib.power.battery import Battery, IncompleteDayError, solve_day
 
 logger = logging.getLogger(__name__)
 
-# Battery physical parameters (from the battery-dispatch de_lu_v1 config)
+# Battery physical parameters (from the de_lu_v1 config of ~/quant/archive/battery-dispatch)
 POWER_MW = 1.0
 CAPACITY_MWH = 2.0
 ROUNDTRIP_EFF = 0.92 * 0.92  # old per-leg 0.92 x 0.92 round trip, now split as sqrt per leg
