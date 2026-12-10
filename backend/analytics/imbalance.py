@@ -54,6 +54,8 @@ import numpy as np
 import pandas as pd
 from loaders._base import _query, get_read_conn
 
+from .sharpe_payload import sharpe_or_none
+
 
 def build_imbalance_tables() -> dict[str, pd.DataFrame]:
     """Return imbalance DataFrames ready for energy_hub.duckdb."""
@@ -349,9 +351,7 @@ def compute_rebap_signal(db_query: Callable) -> dict:
     structural_pnl = structural_pos * actuals_level - _SIGNAL_COST
 
     def sharpe(pnl):
-        if pnl.std() == 0:
-            return None
-        return round(float(pnl.mean() / pnl.std() * np.sqrt(252)), 3)
+        return sharpe_or_none(pnl, min_obs=0)
 
     def max_dd(cum):
         roll_max = np.maximum.accumulate(cum)

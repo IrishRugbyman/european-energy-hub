@@ -16,6 +16,16 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
+from quant_lib.validation import (
+    TRADING_DAYS,
+    circular_block_bootstrap,
+    deflated_sharpe_ratio,
+    per_obs_sharpe,
+    sharpe,
+)
+
+from .sharpe_payload import sharpe_or_none
+
 logger = logging.getLogger(__name__)
 
 # Zones to expose the fundamental model for. DE-LU is the central hub.
@@ -372,9 +382,7 @@ def compute_fundamental_backtest(
     is_start = max(0, n - OLS_WINDOW)
 
     def sharpe(pnl: np.ndarray) -> float | None:
-        if len(pnl) < 10 or pnl.std() == 0:
-            return None
-        return float(round(pnl.mean() / pnl.std() * np.sqrt(252), 3))
+        return sharpe_or_none(pnl)
 
     def max_drawdown(cum: np.ndarray) -> float:
         if len(cum) == 0:
@@ -731,9 +739,7 @@ def compute_nonlinear_backtest(
     w_pnl = w_eval[1:]  # wind regime aligned to each P&L day
 
     def sharpe(pnl: np.ndarray) -> float | None:
-        if len(pnl) < 10 or pnl.std() == 0:
-            return None
-        return float(round(pnl.mean() / pnl.std() * np.sqrt(252), 3))
+        return sharpe_or_none(pnl)
 
     def hit_rate(pnl: np.ndarray) -> float:
         if len(pnl) == 0:
@@ -932,9 +938,7 @@ def compute_nonlinear_cost_robustness(
     gross_nl = pos_nl[:-1] * price_changes
 
     def sharpe(pnl: np.ndarray) -> float | None:
-        if len(pnl) < 10 or pnl.std() == 0:
-            return None
-        return float(round(pnl.mean() / pnl.std() * np.sqrt(252), 3))
+        return sharpe_or_none(pnl)
 
     sweep = []
     for c in COST_GRID:
@@ -1105,9 +1109,7 @@ def compute_nonlinear_edge_by_zone(
     """
 
     def sharpe(pnl: np.ndarray) -> float | None:
-        if len(pnl) < 10 or pnl.std() == 0:
-            return None
-        return float(round(pnl.mean() / pnl.std() * np.sqrt(252), 3))
+        return sharpe_or_none(pnl)
 
     zones = []
     for zone in FUNDAMENTAL_ZONES:
@@ -1293,9 +1295,7 @@ def compute_regime_aware_backtest(
     sub = w_pnl < drought_thr
 
     def sharpe(pnl: np.ndarray) -> float | None:
-        if len(pnl) < 10 or pnl.std() == 0:
-            return None
-        return float(round(pnl.mean() / pnl.std() * np.sqrt(252), 3))
+        return sharpe_or_none(pnl)
 
     def hit_rate(pnl: np.ndarray) -> float:
         if len(pnl) == 0:
@@ -1500,9 +1500,7 @@ def compute_enriched_model(
         gross = pos[:-1] * price_changes
         turnover = np.abs(np.diff(pos, prepend=0.0))[:-1]
         pnl = gross - EDGE_NET_COST * turnover
-        if len(pnl) < 10 or pnl.std() == 0:
-            return None
-        return float(round(pnl.mean() / pnl.std() * np.sqrt(252), 3))
+        return sharpe_or_none(pnl)
 
     baseline = {
         "rmse_overall": rmse(y_oos, pred_base),
@@ -1684,9 +1682,7 @@ def compute_nuclear_wind_interaction(
         gross = pos[:-1] * price_changes
         turnover = np.abs(np.diff(pos, prepend=0.0))[:-1]
         pnl = gross - EDGE_NET_COST * turnover
-        if len(pnl) < 10 or pnl.std() == 0:
-            return None
-        return float(round(pnl.mean() / pnl.std() * np.sqrt(252), 3))
+        return sharpe_or_none(pnl)
 
     enriched_stats = {
         "rmse_overall": rmse(y_oos, pred_enr),
@@ -1876,9 +1872,7 @@ def compute_gbm_model(
         gross = pos[:-1] * price_changes
         turnover = np.abs(np.diff(pos, prepend=0.0))[:-1]
         pnl = gross - EDGE_NET_COST * turnover
-        if len(pnl) < 10 or pnl.std() == 0:
-            return None
-        return float(round(pnl.mean() / pnl.std() * np.sqrt(252), 3))
+        return sharpe_or_none(pnl)
 
     def stats(pred):
         return {
@@ -1963,31 +1957,28 @@ PORTFOLIO_BOOT_SEED = 0  # fixed so the reported CI is reproducible
 def _block_bootstrap_sharpe_ci(r: np.ndarray, alpha: float = 0.10) -> dict | None:
     """90% CI for the annualised Sharpe via circular block bootstrap; preserves autocorr.
 
-    Returns dict(point, ci_low, ci_high, p_positive) or None if too few observations.
+    The engine is quant_lib's ``circular_block_bootstrap`` (same index stream as the loop
+    this replaced). Returns dict(point, ci_low, ci_high, p_positive), or None if too few
+    observations: the payload cannot carry NaN. Bootstrap draws with zero variance (NaN
+    Sharpe) are dropped, as before.
     """
     r = r[np.isfinite(r)]
     T = len(r)
     if T < PORTFOLIO_BOOT_BLOCK * 3:
         return None
-    point = _per_obs_sharpe(r)
-    if not np.isfinite(point):
+    point_ann = sharpe(r, TRADING_DAYS)
+    if not np.isfinite(point_ann):
         return None
-    point_ann = point * np.sqrt(252)
-
-    rng = np.random.default_rng(PORTFOLIO_BOOT_SEED)
-    n_blocks = int(np.ceil(T / PORTFOLIO_BOOT_BLOCK))
-    offs = np.arange(PORTFOLIO_BOOT_BLOCK)
-    sharpes = []
-    for _ in range(PORTFOLIO_BOOT_N):
-        starts = rng.integers(0, T, n_blocks)
-        idx = (starts[:, None] + offs).ravel()[:T] % T
-        sample = r[idx]
-        sd = sample.std(ddof=1)
-        if sd > 0:
-            sharpes.append(sample.mean() / sd * np.sqrt(252))
-    if len(sharpes) < PORTFOLIO_BOOT_N // 2:
+    draws = circular_block_bootstrap(
+        r,
+        lambda a: sharpe(a, TRADING_DAYS),
+        PORTFOLIO_BOOT_N,
+        PORTFOLIO_BOOT_BLOCK,
+        PORTFOLIO_BOOT_SEED,
+    )
+    s = draws[np.isfinite(draws)]
+    if len(s) < PORTFOLIO_BOOT_N // 2:
         return None
-    s = np.asarray(sharpes)
     lo, hi = np.percentile(s, [100 * alpha / 2, 100 * (1 - alpha / 2)])
     return {
         "point": round(float(point_ann), 3),
@@ -1997,45 +1988,12 @@ def _block_bootstrap_sharpe_ci(r: np.ndarray, alpha: float = 0.10) -> dict | Non
     }
 
 
-def _per_obs_sharpe(r: np.ndarray) -> float:
-    """Per-observation (unannualised) Sharpe of a return array; nan if zero vol."""
-    sd = r.std(ddof=1)
-    return float(r.mean() / sd) if sd > 0 else float("nan")
-
-
-def _psr(r: np.ndarray, sr_benchmark_ann: float = 0.0) -> float:
-    """P(true Sharpe > benchmark) - Bailey & Lopez de Prado (2012), skew/kurtosis-aware.
-
-    Mirrors quant_lib.validation.robustness.probabilistic_sharpe_ratio; reimplemented
-    inline so the energy venv stays free of the sklearn dependency the validation package
-    __init__ pulls in. scipy.stats is already available in this venv.
-    """
-    from scipy import stats as sp_stats
-
-    r = r[np.isfinite(r)]
-    T = len(r)
-    if T < 5:
-        return float("nan")
-    sr_hat = _per_obs_sharpe(r)
-    if not np.isfinite(sr_hat):
-        return float("nan")
-    sr_bm = sr_benchmark_ann / np.sqrt(252)  # annualised -> per-obs
-    s = pd.Series(r)
-    skew = float(s.skew())
-    kurt = float(s.kurt()) + 3.0  # excess -> regular kurtosis
-    denom = np.sqrt((1.0 - skew * sr_hat + ((kurt - 1.0) / 4.0) * sr_hat**2) / (T - 1))
-    if denom <= 0:
-        return float("nan")
-    return float(sp_stats.norm.cdf((sr_hat - sr_bm) / denom))
-
-
 def _deflated_sharpe(r: np.ndarray, n_trials: int) -> dict:
-    """Deflated Sharpe: PSR against the expected-max Sharpe from n_trials independent tries.
+    """Deflated Sharpe payload: quant_lib's PSR / DSR with energy's rounding and ``None``.
 
-    Mirrors quant_lib.validation.robustness.deflated_sharpe_ratio. Returns annualised
-    sr_hat, the selection-adjusted benchmark, PSR (vs 0), and DSR (vs the benchmark).
+    Returns annualised sr_hat, the selection-adjusted benchmark, PSR (vs 0), DSR (vs the
+    benchmark) and n_obs. quant_lib returns NaN where this payload needs JSON ``null``.
     """
-    from scipy import stats as sp_stats
 
     def _clean(v, nd):
         return round(float(v), nd) if v is not None and np.isfinite(v) else None
@@ -2043,22 +2001,14 @@ def _deflated_sharpe(r: np.ndarray, n_trials: int) -> dict:
     r = r[np.isfinite(r)]
     T = len(r)
     empty = {"sr_hat": None, "sr_benchmark": None, "psr": None, "dsr": None, "n_obs": int(T)}
-    if T < 5:
+    if T < 5 or not np.isfinite(per_obs_sharpe(r)):
         return empty
-    sr_daily = _per_obs_sharpe(r)
-    if not np.isfinite(sr_daily):
-        return empty
-    se_sr = np.sqrt((1.0 + 0.5 * sr_daily**2) / (T - 1))
-    euler = 0.5772156649
-    z_exp = (1.0 - euler) * sp_stats.norm.ppf(1.0 - 1.0 / n_trials) + euler * sp_stats.norm.ppf(
-        1.0 - 1.0 / (n_trials * np.e)
-    )
-    sr_bm_ann = se_sr * z_exp * np.sqrt(252)
+    res = deflated_sharpe_ratio(pd.Series(r), n_trials, periods_per_year=TRADING_DAYS)
     return {
-        "sr_hat": _clean(sr_daily * np.sqrt(252), 3),
-        "sr_benchmark": _clean(sr_bm_ann, 3),
-        "psr": _clean(_psr(r, 0.0), 4),
-        "dsr": _clean(_psr(r, sr_bm_ann), 4),
+        "sr_hat": _clean(sharpe(r, TRADING_DAYS), 3),
+        "sr_benchmark": _clean(res["sr_benchmark"], 3),
+        "psr": _clean(res["psr"], 4),
+        "dsr": _clean(res["dsr"], 4),
         "n_obs": int(T),
     }
 
@@ -2131,10 +2081,7 @@ def compute_portfolio_backtest(query_fn: Callable, cost: float = EDGE_NET_COST) 
     rc_pct = 100 * rc / rc.sum() if rc.sum() != 0 else np.zeros_like(rc)
 
     def sharpe(s):
-        sd = float(s.std())
-        if len(s) < 10 or sd == 0:
-            return None
-        return float(round(s.mean() / sd * np.sqrt(252), 3))
+        return sharpe_or_none(s.to_numpy(float))
 
     def max_dd(s):
         cum = s.cumsum().to_numpy()
@@ -2408,9 +2355,7 @@ def compute_holding_period_sensitivity(
     pos = np.clip(-z, -1.0, 1.0)
 
     def _sharpe(pnl: np.ndarray) -> float | None:
-        if len(pnl) < 10 or pnl.std() == 0:
-            return None
-        return round(float(pnl.mean() / pnl.std() * np.sqrt(252)), 3)
+        return sharpe_or_none(pnl)
 
     def _maxdd(pnl: np.ndarray) -> float:
         cum = np.cumsum(pnl)
@@ -2870,9 +2815,7 @@ def compute_storage_factor_test(
         gross = pos[:-1] * price_changes
         turnover = np.abs(np.diff(pos, prepend=0.0))[:-1]
         pnl = gross - EDGE_NET_COST * turnover
-        if len(pnl) < 10 or pnl.std() == 0:
-            return None
-        return float(round(pnl.mean() / pnl.std() * np.sqrt(252), 3))
+        return sharpe_or_none(pnl)
 
     enriched_stats = {
         "rmse_overall": rmse(y_oos, pred_enr),
@@ -3167,9 +3110,7 @@ def compute_load_error_factor_test(
         gross = pos[:-1] * price_changes
         turnover = np.abs(np.diff(pos, prepend=0.0))[:-1]
         pnl = gross - EDGE_NET_COST * turnover
-        if len(pnl) < 10 or pnl.std() == 0:
-            return None
-        return float(round(pnl.mean() / pnl.std() * np.sqrt(252), 3))
+        return sharpe_or_none(pnl)
 
     enriched_stats = {
         "rmse_overall": rmse(y_oos, pred_enr),
@@ -3482,7 +3423,7 @@ def compute_regime_conditional_pnl(query_fn: Callable) -> dict:
             subset = net[mask]
             if len(subset) < 5:
                 continue
-            sharpe = float(subset.mean() / subset.std() * np.sqrt(252)) if subset.std() > 0 else 0.0
+            sharpe = sharpe_or_none(subset.to_numpy(float), min_obs=0, nd=None) or 0.0
             zone_row["regimes"][regime] = {
                 "n": int(mask.sum()),
                 "sharpe": round(sharpe, 2),
@@ -3500,7 +3441,7 @@ def compute_regime_conditional_pnl(query_fn: Callable) -> dict:
         if not vals:
             continue
         arr = np.array(vals)
-        sharpe = float(arr.mean() / arr.std() * np.sqrt(252)) if arr.std() > 0 else 0.0
+        sharpe = sharpe_or_none(arr, min_obs=0, nd=None) or 0.0
         portfolio_regime[regime] = {
             "n": len(vals),
             "sharpe": round(sharpe, 2),

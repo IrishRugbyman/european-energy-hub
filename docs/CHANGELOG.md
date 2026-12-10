@@ -434,3 +434,19 @@ connection, no DB), `energy/backend/scripts/refresh.py` (`INGEST_TIMEOUTS`), `en
 Verbatim from the registry row (status/headline text; shortened there, kept here):
 
 > **Energy Hub**: /gas (AGSI+ storage choropleth + ENTSOG flows + LNG terminals + UGS facilities), /power (unified 45-zone DA price/generation choropleth, ENTSO-E, congestion + interconnections), /generation (full fuel mix incl. nuclear via A75), /spreads (CSS/CDS/FSS + nonlinear fair-value signal research arc), /prices (TTF/EUA/coal/HH), /imbalance (German reBAP + battery oracle + trend-deviation signal), US cluster (/us-gas, /us-power, /us-plants). ENTSO-E generation backfill **complete** (45 zones, 2020-12-31 to present, verified 2026-07-31); Corsica (FR-COR) is a 46th generation-only zone with no market price (EDF SEI, no ENTSO-E coverage). `energy-api` :8004, twice-daily refresh timer. `/imbalance`'s signal was reworked 2026-08-19 (dropped two noise features, added an NRV-Saldo one, fixed the P&L basis - see `energy/docs/CHANGELOG.md`).
+
+## 2026-12-10 - Significance stack and Sharpe closures moved onto quant-lib
+
+The local `_per_obs_sharpe`, `_psr`, the bootstrap CI and the DSR in
+`analytics/fundamental.py`, and the 13 inline Sharpe closures (`fundamental.py`,
+`imbalance.py`), now call `quant_lib.validation` (wave 1 of the 2026-12 `~/quant` audit,
+`~/quant/docs/audit/wave1/`). One helper, `analytics/sharpe_payload.py`, maps NaN to
+`None` so the JSON stays valid; rounding stays in energy.
+
+**One number change, deliberate.** The numpy closures used the population standard
+deviation (ddof=0); quant-lib and the pandas sites use the sample one (ddof=1). Every
+backtest uses ddof=1 now, so the /spreads and fundamental-backtest Sharpes that came from
+those closures read lower by `sqrt((n - 1) / n)`: 0.2 to 0.7 % for n = 70 to 250 days.
+Bootstrap CI, PSR and DSR are identical: a deep diff of 69 payloads computed on the live
+`energy_hub.duckdb` before and after gave 0 differences with the ddof=0 rescaling, which
+was then removed.
