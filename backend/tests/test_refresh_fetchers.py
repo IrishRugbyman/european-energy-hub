@@ -97,3 +97,55 @@ def test_every_ingest_fetcher_is_a_real_cli_command():
     assert commands, "parsed no commands from ingest.py --help; the parser needs updating"
     missing = [f for f in INGEST_FETCHERS if f not in commands]
     assert not missing, f"not valid `ingest.py` commands: {missing}"
+
+
+class _FakeClock:
+    """Each fake fetch advances time by its scripted duration."""
+
+    def __init__(self, durations: dict[str, float]):
+        self.now = 0.0
+        self.durations = durations
+        self.calls: list[tuple[str, float]] = []
+
+    def clock(self) -> float:
+        return self.now
+
+    def run(self, fetcher: str, timeout: float) -> bool:
+        self.calls.append((fetcher, timeout))
+        self.now += min(self.durations.get(fetcher, 10.0), timeout)
+        return True
+
+
+def test_ingest_phase_skips_fetchers_once_the_budget_is_spent():
+    # a eats 2000 s of a 2700 s budget, b eats 650 s: 50 s remain, under the 60 s floor,
+    # so c is skipped and the rebuild still gets its time (the 2026-12-09 failure mode).
+    from refresh import run_ingest_phase
+
+    fake = _FakeClock({"a": 2000, "b": 650, "c": 10})
+    skipped = run_ingest_phase(["a", "b", "c"], budget_s=2700, run=fake.run, clock=fake.clock)
+    assert skipped == ["c"]
+    assert [f for f, _ in fake.calls] == ["a", "b"]
+
+
+def test_ingest_phase_caps_each_timeout_to_the_remaining_budget():
+    # b is handed 700 s (2700 - 2000), not its own ceiling: a slow b cannot overrun.
+    from refresh import run_ingest_phase
+
+    fake = _FakeClock({"a": 2000, "b": 5000})
+    run_ingest_phase(["a", "b"], budget_s=2700, run=fake.run, clock=fake.clock)
+    assert fake.calls[1] == ("b", 700.0)
+    assert fake.now == 2700.0
+
+
+def test_ingest_phase_runs_everything_when_fetchers_are_fast():
+    from refresh import run_ingest_phase
+
+    fake = _FakeClock({})
+    assert run_ingest_phase(["a", "b", "c"], budget_s=2700, run=fake.run, clock=fake.clock) == []
+    assert len(fake.calls) == 3
+
+
+def test_ingest_budget_leaves_room_for_the_rebuild_inside_the_unit_timeout():
+    from refresh import INGEST_BUDGET_S
+
+    assert INGEST_BUDGET_S <= 3600 - 600

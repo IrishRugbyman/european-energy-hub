@@ -18,6 +18,8 @@ import argparse
 import os
 import subprocess
 import sys
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -113,10 +115,25 @@ INGEST_TIMEOUTS = {
 }
 
 
-def run_ingest(fetcher: str) -> bool:
-    """Run market-data ingest.py for one fetcher. Returns True if OK."""
+# Wall-clock budget for the whole ingest phase. The per-fetcher ceilings add up to far more
+# than the unit's TimeoutStartSec=3600, so when ENTSO-E degrades (599s from 2026-12-07,
+# about 120 s lost per failed chunk) the fetches ate the hour and systemd killed the unit
+# before the rebuild: the site stayed on the 2026-12-08 14:19 snapshot for two days. The
+# build phase itself takes ~2 min (14:18:16 -> 14:19:40 on 2026-12-08); 45 min of fetching
+# leaves it 15 min. Past the deadline the remaining fetchers are skipped (logged) and the
+# rebuild runs on whatever the DB already holds.
+INGEST_BUDGET_S = 2700
+
+
+def run_ingest(fetcher: str, timeout: float | None = None) -> bool:
+    """Run market-data ingest.py for one fetcher. Returns True if OK.
+
+    ``timeout`` caps the fetcher's own ceiling (used to keep the phase inside its budget).
+    """
     try:
         fetch_timeout = INGEST_TIMEOUTS.get(fetcher, DEFAULT_INGEST_TIMEOUT)
+        if timeout is not None:
+            fetch_timeout = min(fetch_timeout, timeout)
         result = subprocess.run(
             [str(MARKET_DATA_VENV), "ingest.py", fetcher],
             cwd=str(MARKET_DATA_DIR),
@@ -137,11 +154,38 @@ def run_ingest(fetcher: str) -> bool:
         return False
 
 
+def run_ingest_phase(
+    fetchers: list[str] | None = None,
+    budget_s: float = INGEST_BUDGET_S,
+    run: Callable[..., bool] = run_ingest,
+    clock: Callable[[], float] = time.monotonic,
+) -> list[str]:
+    """Run each fetcher in order inside one wall-clock budget; return the skipped ones.
+
+    A fetcher starts only if at least 60 s of budget remain, and its timeout is cut to what
+    remains, so the phase can never outlive the budget by more than process teardown.
+    """
+    fetchers = INGEST_FETCHERS if fetchers is None else fetchers
+    deadline = clock() + budget_s
+    skipped: list[str] = []
+    for fetcher in fetchers:
+        remaining = deadline - clock()
+        if remaining < 60:
+            skipped.append(fetcher)
+            continue
+        run(fetcher, timeout=remaining)
+    if skipped:
+        logger.warning(
+            f"ingest budget of {budget_s:.0f}s spent; skipped {len(skipped)} fetchers: "
+            + ", ".join(skipped)
+        )
+    return skipped
+
+
 def rebuild(skip_ingest: bool = False) -> None:
     """Rebuild energy_hub.duckdb into a temp file and atomically swap it in."""
     if not skip_ingest:
-        for fetcher in INGEST_FETCHERS:
-            run_ingest(fetcher)
+        run_ingest_phase()
     else:
         logger.info("--skip-ingest: skipping market-data fetch")
 
