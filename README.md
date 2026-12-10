@@ -16,7 +16,7 @@ Daily-refreshing data from AGSI+, ENTSO-E, ENTSOG, and Netztransparenz across fi
 | `/map` | Day-ahead power prices and generation by ENTSO-E bidding zone (27 zones). Six metric modes: Price, Range, Negative-hours, 2yr-rank, Renewable%, Dominant fuel. Interconnection flows toggle. Zone panel: 48h price chart, fuel breakdown, daily generation + RE% trend, daily price range. |
 | `/spreads` | Clean spark/dark/fuel-switching spread analytics with the full signal-research arc below |
 | `/prices` | TTF, EUA, API2 coal, Henry Hub - time series, seasonality decomposition, cross-commodity correlation matrix |
-| `/imbalance` | German reBAP imbalance prices (Netztransparenz) with a walk-forward forecast-error signal (70.3% directional accuracy, Sharpe 3.75 OOS) |
+| `/imbalance` | German reBAP imbalance prices (Netztransparenz) with a walk-forward forecast-error signal (65.6% directional accuracy, Sharpe 4.38 OOS) |
 
 US dashboards at `/us-gas`, `/us-power`, `/us-plants` cover EIA storage regions, generation mix by ISO, and 624 natural gas power plants on a Leaflet map.
 
@@ -47,14 +47,14 @@ Enriched factors (residual demand GW, day-over-day TTF move, D-1 nuclear output 
 Before any P&L is shown, the residual mean-reversion premise is tested directly. On all five zones: OU/AR(1) half-life 1.2-2.7 days, Lo-MacKinlay variance ratio 0.08-0.18 (random-walk rejected at p < 0.05), variance-scaling Hurst 0.01-0.05. The classical rescaled-range (R/S) Hurst estimator was rejected because it is upward-biased on short mean-reverting series (reads 0.7-0.9 vs the OU and VR results of ~0.05) - the diagnostic choice is documented and justified.
 
 **Portfolio:**
-Five-zone inverse-vol blended book (genuinely OOS: rolling 252-day trailing weights lagged one day). OOS portfolio Sharpe 3.80 vs 1.16 for DE-LU alone. Diversification ratio 1.34x. Euler risk attribution is balanced across zones (16-22% each), so no single hub is load-bearing.
+Five-zone inverse-vol blended book (genuinely OOS: rolling 252-day trailing weights lagged one day). OOS portfolio Sharpe 3.80 vs 1.28 for DE-LU alone. Diversification ratio 1.27x. Euler risk attribution is balanced across zones (16-22% each), so no single hub is load-bearing.
 
 **Robustness triad:**
 | Metric | Portfolio | DE-LU alone |
 |---|---|---|
-| OOS Sharpe | 3.80 | 1.16 |
-| Deflated Sharpe (25-trial haircut) | 0.99 | 0.22 |
-| Block-bootstrap 90% CI (10-day blocks, 2000 resamples) | [2.67, 5.12] | [0.10, 2.25] |
+| OOS Sharpe | 3.80 | 1.28 |
+| Deflated Sharpe (25-trial haircut) | 0.98 | 0.27 |
+| Block-bootstrap 90% CI (10-day blocks, 2000 resamples) | [2.66, 5.14] | [0.37, 2.20] |
 
 The single-zone DE-LU book collapses on both tests. The portfolio survives both, and the contrast is the lesson: diversification across low-correlation zone fades, not any one signal, is what clears the multiple-testing bar.
 
@@ -63,9 +63,9 @@ Phase 57 tested whether a nuclear × wind interaction term belongs in the enrich
 
 ### reBAP signal (/imbalance)
 
-Walk-forward OLS predicting whether next-day German reBAP will be above or below its 5-day trailing mean. Features at D-1 gate closure: wind forecast error, solar forecast error, DA wind forecast as % of load, prior-day reBAP deviation from trend. Model accuracy on the excess-above-trend target: **70.3%** vs 50.5% naive. OOS Sharpe **3.75** net of 2 EUR/MWh round-trip cost. All four coefficients are stable (CV < 1) with economically correct signs.
+Walk-forward OLS predicting whether next-day German reBAP will be above or below its 5-day trailing mean. Features at D-1 gate closure: wind forecast error, solar forecast error, DA wind forecast as % of load, prior-day reBAP deviation from trend. Model accuracy on the excess-above-trend target: **65.6%** vs 49.2% naive (n = 662). OOS Sharpe **4.38** net of 2 EUR/MWh round-trip cost. All four coefficients are stable (CV < 1) with economically correct signs.
 
-The naive always-long baseline earns Sharpe 39 - this is structural, not skill, because reBAP is positive 99.6% of OOS days. Target framing (excess above trend, not raw level) is the methodological point: always verify the naive before reporting directional accuracy on a skewed target.
+The naive always-long baseline earns Sharpe 27 - this is structural, not skill, because reBAP is positive 98.1% of OOS days. Target framing (excess above trend, not raw level) is the methodological point: always verify the naive before reporting directional accuracy on a skewed target.
 
 ---
 
@@ -137,7 +137,7 @@ npm run dev    # Vite dev server; /api proxied to :8004
 
 ```bash
 cd backend
-.venv/bin/python -m pytest          # 108 tests
+.venv/bin/python -m pytest          # 299 tests (frontend: 172 vitest)
 .venv/bin/python -m pytest --cov    # with coverage
 ```
 

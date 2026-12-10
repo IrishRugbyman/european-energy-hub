@@ -409,9 +409,8 @@ No new pages until Phases 90-93 land. Freight runs the same arc (freight ROADMAP
       so a frozen dataset under a fresh refresh stamp shows as stale.
 - [ ] Correct the "~2 week lag" claim on `/imbalance` and in `CLAUDE.md` once the real
       publication lag is measured.
-- [ ] README: signal numbers (says 70.3% / Sharpe 3.75; live endpoint returns 64.3% / 3.697 on
-      n_oos=667) and test count (says 108; 182 backend + ~75 vitest). Generate the headline
-      numbers from the endpoint instead of hand-typing them.
+- [ ] Generate the README headline numbers (/imbalance signal, portfolio table) from the
+      endpoints instead of hand-typing them; corrected by hand on 2026-12-10.
 - [ ] `/spreads` posture: the 4-7 Sharpes pick best-k by Sharpe. Either select k walk-forward
       or report the deflated Sharpe beside the raw one, and label it on the page.
 - [ ] `/api/spreads/signal-posture` takes 3.6 s; precompute it in the refresh job.
