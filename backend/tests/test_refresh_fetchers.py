@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from refresh import DEFAULT_INGEST_TIMEOUT, INGEST_FETCHERS, INGEST_TIMEOUTS  # noqa: E402
 
-MARKET_DATA_DIR = Path(__file__).resolve().parents[3] / "shared" / "market-data"
+MARKET_DATA_DIR = Path(__file__).resolve().parents[3] / "market-data"
 MARKET_DATA_VENV = MARKET_DATA_DIR / ".venv" / "bin" / "python"
 
 # Fetchers that exist as CLI commands but must never be called: they raise on invocation.

@@ -49,7 +49,7 @@ computed for secondary display.
 
 ### 1. PostgreSQL table (market_data)
 
-New table added in `shared/market-data/db.py`:
+New table added in `market-data/db.py`:
 
 ```sql
 CREATE TABLE IF NOT EXISTS hydro_reservoir (
@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS hydro_reservoir (
 );
 ```
 
-### 2. Fetcher: `shared/market-data/fetchers/entso_e.py`
+### 2. Fetcher: `market-data/fetchers/entso_e.py`
 
 New function `fetch_hydro_reservoir(from_date, to_date)`:
 - Countries list: `HYDRO_RESERVOIR_COUNTRIES = ['NO','SE','ES','FI','RO','IT','CH','PT','FR','GR','AT','HR','RS','ME']`

@@ -23,9 +23,9 @@
 
 | File | Action | Responsibility |
 |---|---|---|
-| `shared/market-data/db.py` | Modify | Add `hydro_reservoir` CREATE TABLE to `init_schema()` |
-| `shared/market-data/fetchers/entso_e.py` | Modify | Add `HYDRO_RESERVOIR_COUNTRIES`, `fetch_hydro_reservoir()` |
-| `shared/market-data/ingest.py` | Modify | Register `entso-e-hydro` CLI command |
+| `market-data/db.py` | Modify | Add `hydro_reservoir` CREATE TABLE to `init_schema()` |
+| `market-data/fetchers/entso_e.py` | Modify | Add `HYDRO_RESERVOIR_COUNTRIES`, `fetch_hydro_reservoir()` |
+| `market-data/ingest.py` | Modify | Register `entso-e-hydro` CLI command |
 | `backend/analytics/hydro.py` | Create | `build_hydro_tables()` -> 3 DataFrames |
 | `backend/scripts/refresh.py` | Modify | Import + call `build_hydro_tables()`, add `_write_hydro()` |
 | `backend/app/schemas.py` | Modify | Add `HydroCountryLatest`, `HydroMapResponse`, `HydroHistPoint`, `HydroSeasonalPoint`, `HydroCountryResponse` |
@@ -43,9 +43,9 @@
 ## Task 1: PostgreSQL table + fetcher + ingest registration
 
 **Files:**
-- Modify: `shared/market-data/db.py`
-- Modify: `shared/market-data/fetchers/entso_e.py`
-- Modify: `shared/market-data/ingest.py`
+- Modify: `market-data/db.py`
+- Modify: `market-data/fetchers/entso_e.py`
+- Modify: `market-data/ingest.py`
 
 **Interfaces:**
 - Produces: `hydro_reservoir` PostgreSQL table (country VARCHAR, week_date DATE, stored_mwh REAL, PRIMARY KEY (country, week_date))
@@ -54,7 +54,7 @@
 
 - [ ] **Step 1: Add hydro_reservoir table to db.py init_schema()**
 
-In `shared/market-data/db.py`, find the last `cur.execute(...)` block inside `init_schema()` and add immediately after it:
+In `market-data/db.py`, find the last `cur.execute(...)` block inside `init_schema()` and add immediately after it:
 
 ```python
     cur.execute("""
@@ -71,7 +71,7 @@ Then `conn.commit()` is already called at the end - no change needed there.
 
 - [ ] **Step 2: Add fetch_hydro_reservoir() to entso_e.py**
 
-In `shared/market-data/fetchers/entso_e.py`, add after the `CHUNK_MONTHS = 1` line near the top:
+In `market-data/fetchers/entso_e.py`, add after the `CHUNK_MONTHS = 1` line near the top:
 
 ```python
 HYDRO_RESERVOIR_COUNTRIES = [
@@ -150,7 +150,7 @@ def fetch_hydro_reservoir(from_date: date | None = None, to_date: date | None = 
 
 - [ ] **Step 3: Register entso-e-hydro command in ingest.py**
 
-In `shared/market-data/ingest.py`, find the block of `@cli.command(name="entso-e-capacity")` and add directly after it:
+In `market-data/ingest.py`, find the block of `@cli.command(name="entso-e-capacity")` and add directly after it:
 
 ```python
 @cli.command(name="entso-e-hydro")
@@ -163,7 +163,7 @@ def entso_e_hydro(from_date, to_date):
 - [ ] **Step 4: Run backfill**
 
 ```bash
-cd ~/quant/shared/market-data
+cd ~/quant/market-data
 .venv/bin/python ingest.py entso-e-hydro --from-date 2017-01-01
 ```
 
@@ -184,7 +184,7 @@ Expected: 14 rows, NO and SE with ~400+ weeks each.
 - [ ] **Step 5: Commit**
 
 ```bash
-cd ~/quant/shared/market-data
+cd ~/quant/market-data
 git add db.py fetchers/entso_e.py ingest.py
 git commit -m "feat: hydro_reservoir table + ENTSO-E A72 fetcher + entso-e-hydro ingest command"
 ```

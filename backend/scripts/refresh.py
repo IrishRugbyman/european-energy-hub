@@ -31,7 +31,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENERGY_DB = BACKEND_DIR / "data" / "energy_hub.duckdb"
 ENERGY_DB_TMP = BACKEND_DIR / "data" / "energy_hub_new.duckdb"
 ENERGY_DB_TS = BACKEND_DIR / "data" / "energy_hub.duckdb.ts"
-MARKET_DATA_DIR = Path(__file__).resolve().parents[3] / "shared" / "market-data"
+MARKET_DATA_DIR = Path(__file__).resolve().parents[3] / "market-data"
 MARKET_DATA_VENV = MARKET_DATA_DIR / ".venv" / "bin" / "python"
 
 # Import analytics modules (script lives in scripts/, analytics one level up in backend/)

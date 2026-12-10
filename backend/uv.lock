@@ -302,14 +302,14 @@ requires-dist = [
     { name = "holidays", specifier = ">=0.50" },
     { name = "httpx2", marker = "extra == 'dev'", specifier = ">=0.28" },
     { name = "lightgbm", specifier = ">=4.5" },
-    { name = "market-data", editable = "../../shared/market-data" },
+    { name = "market-data", editable = "../../market-data" },
     { name = "pandas", specifier = ">=2.2" },
     { name = "psycopg2-binary", specifier = ">=2.9" },
     { name = "pulp", specifier = ">=2.9" },
     { name = "pydantic", specifier = ">=2.11" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=5.0" },
-    { name = "quant-lib", editable = "../../shared/quant-lib" },
+    { name = "quant-lib", editable = "../../quant-lib" },
     { name = "slowapi", specifier = ">=0.1.9" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
 ]
@@ -482,7 +482,7 @@ wheels = [
 [[package]]
 name = "market-data"
 version = "0.1.0"
-source = { editable = "../../shared/market-data" }
+source = { editable = "../../market-data" }
 dependencies = [
     { name = "click" },
     { name = "duckdb" },
@@ -490,6 +490,7 @@ dependencies = [
     { name = "pandas" },
     { name = "psycopg2-binary" },
     { name = "python-dotenv" },
+    { name = "quant-lib" },
     { name = "requests" },
 ]
 
@@ -509,6 +510,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-timeout", marker = "extra == 'dev'", specifier = ">=2.3" },
     { name = "python-dotenv", specifier = ">=1.0" },
+    { name = "quant-lib", editable = "../../quant-lib" },
     { name = "requests", specifier = ">=2.32" },
     { name = "xlrd", marker = "extra == 'fetchers'", specifier = ">=2.0" },
     { name = "yfinance", marker = "extra == 'fetchers'", specifier = ">=0.2" },
@@ -895,8 +897,9 @@ wheels = [
 [[package]]
 name = "quant-lib"
 version = "0.1.0"
-source = { editable = "../../shared/quant-lib" }
+source = { editable = "../../quant-lib" }
 dependencies = [
+    { name = "holidays" },
     { name = "numpy" },
     { name = "pandas" },
 ]
@@ -907,6 +910,7 @@ requires-dist = [
     { name = "arch", marker = "extra == 'vol'", specifier = ">=6.0" },
     { name = "astral", marker = "extra == 'all'", specifier = ">=3.2" },
     { name = "astral", marker = "extra == 'features'", specifier = ">=3.2" },
+    { name = "holidays", specifier = ">=0.97" },
     { name = "holidays", marker = "extra == 'all'", specifier = ">=0.97" },
     { name = "holidays", marker = "extra == 'features'", specifier = ">=0.97" },
     { name = "numpy", specifier = ">=2.4,<3" },

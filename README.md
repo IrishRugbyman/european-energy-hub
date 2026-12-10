@@ -112,7 +112,7 @@ All sources are free public APIs. No synthetic data.
 
 ## Running locally
 
-**Prerequisites:** Python 3.12+, Node 20+, `uv`, and a populated `market_data` PostgreSQL database (see `~/quant/shared/market-data`).
+**Prerequisites:** Python 3.12+, Node 20+, `uv`, and a populated `market_data` PostgreSQL database (see `~/quant/market-data`).
 
 **Backend:**
 
