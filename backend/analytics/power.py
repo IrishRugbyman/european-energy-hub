@@ -11,6 +11,9 @@ import pandas as pd
 from loaders._base import _query, get_read_conn
 
 from analytics.gb import cap_at_day, load_price_rows
+from quant_lib.power import time as pt
+
+DELIVERY_TZ = pt.DEFAULT_TZ  # Europe/Berlin, the SDAC delivery day (FP-D6)
 
 
 def build_power_tables() -> dict[str, pd.DataFrame]:
@@ -95,15 +98,18 @@ def build_power_tables() -> dict[str, pd.DataFrame]:
 def _build_daily(df: pd.DataFrame) -> pd.DataFrame:
     """Aggregate hourly prices to daily base/peak/offpeak per zone.
 
-    Peak = hours 08-19 inclusive (hour-beginning convention: 08:00-19:00,
+    Peak = local hours 08-19 inclusive (hour-beginning convention: 08:00-19:00,
     i.e. the 12 hours from start-of-hour-8 through end-of-hour-18).
     Offpeak = remaining 12 hours.
 
     Uses fully vectorized groupby aggregations (no apply) for scale.
     """
     df = df.copy()
-    df["price_date"] = df["ts"].dt.date
-    df["hour"] = df["ts"].dt.hour
+    # Local delivery day and hour (FP-D6): every SDAC zone clears on the CET/CEST day, so
+    # Europe/Berlin for all zones. ts is UTC-naive; cutting at UTC midnight put the first
+    # 1-2 delivery hours of each day in the previous day and shifted the peak window.
+    df["price_date"] = pt.local_day(pd.DatetimeIndex(df["ts"]), DELIVERY_TZ).dt.date.to_numpy()
+    df["hour"] = pt.to_local(pd.DatetimeIndex(df["ts"]), DELIVERY_TZ).hour.to_numpy()
     df["is_peak"] = df["hour"].between(8, 19)
 
     cutoff = pd.Timestamp.now().normalize() - pd.Timedelta(days=2 * 365 + 35)

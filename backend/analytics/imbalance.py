@@ -54,6 +54,8 @@ import numpy as np
 import pandas as pd
 from loaders._base import _query, get_read_conn
 
+from quant_lib.power import time as pt
+
 from .sharpe_payload import sharpe_or_none
 
 
@@ -108,7 +110,7 @@ def build_imbalance_tables() -> dict[str, pd.DataFrame]:
 
     cutoff_daily = max_ts - pd.Timedelta(days=730)
     hist = raw[raw["ts"] >= cutoff_daily].copy()
-    hist["price_date"] = hist["ts"].dt.normalize()
+    hist["price_date"] = pt.local_day(pd.DatetimeIndex(hist["ts"])).to_numpy()  # FP-D6
     imbalance_daily = (
         hist.groupby("price_date")["rebap_eur_mwh"]
         .agg(mean_eur="mean", min_eur="min", max_eur="max", count="count")
@@ -125,7 +127,7 @@ def build_imbalance_tables() -> dict[str, pd.DataFrame]:
         nrv_raw["ts"] = pd.to_datetime(nrv_raw["ts"])
         nrv_raw["nrv_mw"] = pd.to_numeric(nrv_raw["nrv_mw"], errors="coerce")
         nrv_hist = nrv_raw[nrv_raw["ts"] >= cutoff_daily].copy()
-        nrv_hist["price_date"] = nrv_hist["ts"].dt.normalize()
+        nrv_hist["price_date"] = pt.local_day(pd.DatetimeIndex(nrv_hist["ts"])).to_numpy()
         nrv_daily = nrv_hist.groupby("price_date")["nrv_mw"].mean().round(2)
         nrv_daily.name = "nrv_mean_mw"
         imbalance_daily = imbalance_daily.merge(nrv_daily, on="price_date", how="left")

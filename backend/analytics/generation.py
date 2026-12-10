@@ -103,7 +103,7 @@ def _build_nuclear_lag(conn) -> pd.DataFrame | None:
             conn,
             """
             SELECT zone,
-                   DATE_TRUNC('day', ts)::DATE AS gen_date,
+                   (ts AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Berlin')::DATE AS gen_date,
                    AVG(mw) / 1000.0 AS nuclear_gw
             FROM power_generation_actual
             WHERE tech = 'nuclear'
@@ -133,14 +133,15 @@ def _build_generation_forecast_daily() -> pd.DataFrame:
     forecast as a share of the DA load forecast, per zone per day. It also carries the
     realised (actual/actual-load) penetration on the same denominator so the two can be
     compared like-for-like to quantify the look-ahead premium. All source series are read
-    from market_data via the loaders connection.
+    from market_data via the loaders connection. Days are local delivery days
+    (Europe/Berlin, FP-D6), the same day as power_daily, not UTC days.
     """
     try:
         conn = get_read_conn()
         gen_fc = _query(
             conn,
             """
-            SELECT zone, DATE_TRUNC('day', ts)::DATE AS gen_date, tech, AVG(mw) AS mw
+            SELECT zone, (ts AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Berlin')::DATE AS gen_date, tech, AVG(mw) AS mw
             FROM power_generation_forecast
             WHERE forecast_type = 'DA'
               AND tech IN ('wind_onshore', 'wind_offshore', 'solar')
@@ -150,7 +151,7 @@ def _build_generation_forecast_daily() -> pd.DataFrame:
         gen_act = _query(
             conn,
             """
-            SELECT zone, DATE_TRUNC('day', ts)::DATE AS gen_date, tech, AVG(mw) AS mw
+            SELECT zone, (ts AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Berlin')::DATE AS gen_date, tech, AVG(mw) AS mw
             FROM power_generation_actual
             WHERE tech IN ('wind_onshore', 'wind_offshore', 'solar')
             GROUP BY zone, gen_date, tech
@@ -159,7 +160,7 @@ def _build_generation_forecast_daily() -> pd.DataFrame:
         load = _query(
             conn,
             """
-            SELECT zone, DATE_TRUNC('day', ts)::DATE AS gen_date, kind, AVG(mw) AS mw
+            SELECT zone, (ts AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Berlin')::DATE AS gen_date, kind, AVG(mw) AS mw
             FROM power_load
             WHERE kind IN ('forecast', 'actual')
             GROUP BY zone, gen_date, kind
@@ -282,7 +283,7 @@ def _build_generation_daily() -> pd.DataFrame:
             """
             SELECT
                 zone,
-                DATE_TRUNC('day', ts)::DATE AS gen_date,
+                (ts AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Berlin')::DATE AS gen_date,
                 tech,
                 AVG(mw) AS mw
             FROM power_generation_actual

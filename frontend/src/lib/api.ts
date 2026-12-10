@@ -696,6 +696,7 @@ export interface BatterySummary {
   avg_buy_price_eur: number | null
   avg_sell_price_eur: number | null
   trailing_days: number | null
+  days_failed?: number | null
 }
 
 export interface BatteryResponse {

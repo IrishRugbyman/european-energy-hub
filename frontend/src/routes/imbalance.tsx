@@ -855,6 +855,12 @@ function BatteryDispatchPanel({
         <span className="text-xs text-muted-foreground">1 MW / 2 MWh, trailing {s?.trailing_days ?? 30} days</span>
       </div>
 
+      {(s?.days_failed ?? 0) > 0 && (
+        <p className="text-xs text-amber-400">
+          {s?.days_failed} day(s) in the window could not be solved and are left out (not counted as zero).
+        </p>
+      )}
+
       {/* Summary stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <SummaryCard label="Total P&L" value={fmtEur(s?.total_pnl_eur)} color="#34d399" />
@@ -943,7 +949,7 @@ function BatteryDispatchPanel({
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Oracle dispatch: perfect foresight of hourly reBAP prices. Degradation cost 28 EUR/MWh charged.
+        Oracle dispatch: perfect foresight of hourly reBAP prices. Degradation cost 28 EUR/MWh discharged, 1.5 cycles/day cap; one LP per local (Berlin) delivery day.
         Upper bound on achievable P&L - actual forecast-based dispatch captures less.
       </p>
     </div>

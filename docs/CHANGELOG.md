@@ -4,6 +4,55 @@
 
 - [2026-Q2](changelog/2026-Q2.md) - 108 entries, 2026-06-12 to 2026-06-28
 
+## 2026-12-10 - Wave 2: battery, spreads and the daily signal tables onto quant-lib
+
+Decisions FP-D1, D3, D4, D6 (`~/quant/docs/audit/wave2/decisions.md`). Not yet in the served
+snapshot: the numbers below appear after the next `refresh.py` run and an API restart.
+Old: old code; new: new code, same 2026-12-10 market_data. Signal functions were run on scratch
+copies of `energy_hub.duckdb` (live file untouched).
+
+**Battery oracle (`analytics/battery.py`).** Now `quant_lib.power.battery.solve_day`, one LP
+per local Berlin delivery day (23/24/25 h), `sqrt(0.92*0.92)` per SOC leg, 28 EUR/MWh on
+**discharged** energy (was on charge) AND the 1.5 cycles/day cap (scaled to the local day; was
+a fixed 3.0 MWh charge cap), days independent from min SOC (was SOC carried over). A
+non-optimal day is skipped and counted (`days_failed` in `battery_summary`, the
+`/api/imbalance/dispatch` summary and a note on /imbalance); it used to return a zero schedule
+shown as a valid day. Previously total P&L 3962.68 EUR (12 UTC days 2026-11-09..22), now
+3451.87 EUR on the same 12 days (local days 11-10..21 and 22), 4203.46 EUR on the full 14
+local days (11-10..27). Full-window summary: charge hours 42 -> 48, discharge hours 36 -> 40,
+avg spread 196.86 -> 174.91, avg buy 155.92 -> 141.78, avg sell 352.77 -> 316.69.
+
+**Spreads (`analytics/spreads.py`, `/api/prices/fuel-switching-eua`, rolling beta).**
+Constants replaced by `PRESET_MARKET_DATA`. Identity: css/cds/fss max abs diff 8.5e-14,
+multi_zone_spreads identical, fuel-switching SQL diff 0.0. No served number moves.
+
+**Local delivery day (FP-D6).** `power_daily` (peak is now local 08-19, was UTC hours),
+`generation_forecast_daily`, `generation_daily`, `imbalance_daily` cut at Berlin midnight
+(was UTC). DE-LU base mean abs change 1.29 EUR/MWh, peak 6.90.
+
+**Fuel/EUA joined to power with lag 1 (FP-D3).** The three feature queries in
+`fundamental.py` take, per power day D, the last `prices_daily` row dated <= D-1 (ASOF, at most
+7 days stale). The sample is unchanged: only days with a same-day TTF (and EUA) print, so
+weekends and holidays are not carried forward and n days is the pre-migration n. Same-day kept
+on purpose (descriptive): `/generation/zone-ttf-corr`, rolling beta, `spreads_daily`, the FSS
+regime buckets. Decomposition, old -> local day -> + lag (DE-LU, n days in brackets):
+
+| | old | local day | + lag 1 |
+|---|---|---|---|
+| fair-value OLS R2 | 0.7937 (543) | 0.7854 (542) | 0.7992 (542) |
+| nonlinear fade Sharpe | 1.778 (292) | 1.662 (291) | 1.291 (291) |
+| DE-LU portfolio-leg Sharpe / DSR | 1.740 / 0.4474 (295) | 1.620 / 0.3944 (295) | 1.254 / 0.2571 (295) |
+| portfolio Sharpe (OOS) | 4.477 (4.572) (295) | 4.354 (4.458) (295) | 3.770 (3.788) (295) |
+| z-score backtest Sharpe, all | 0.073 (542) | 0.112 (541) | -0.096 (541) |
+| reBAP signal Sharpe | 4.528 (222) | 4.379 (222) | 4.379 (no fuel input) |
+
+Idea (not done): the weekend/holiday carry-forward of fuel prices is worth a separate study; the
+model has no day-of-week term.
+
+Tests: `tests/test_wave2_power.py` (closed-form two-price day, break-even no trade, 25 h day,
+cycle cap binding, failed solve skipped and counted, local-midnight cut, preset identity,
+lagged join on trading days, stale drop).
+
 ## 2026-12-05 - /hedge: TTF hedging-policy backtest; EUA at its true level
 
 **/hedge (Tools).** A flat industrial gas consumer, 19 policies evaluated on the same 48

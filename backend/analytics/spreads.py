@@ -1,6 +1,8 @@
 """Spark/dark/fuel-switching spread analytics and prices table.
 
-Uses market-data loaders (editable-installed). Constants match transforms/power.py.
+Uses market-data loaders (editable-installed). The spreads are computed by
+``quant_lib.power.spreads`` with ``PRESET_MARKET_DATA`` (the constants of
+transforms/power.py), so the served numbers are those the page always showed.
 """
 
 from __future__ import annotations
@@ -9,10 +11,10 @@ from datetime import date
 
 import pandas as pd
 
-GAS_EFF = 0.49
-GAS_EF = 0.364
-COAL_EFF = 0.36
-COAL_EF = 0.96
+from quant_lib.power import spreads as sp
+
+GAS = sp.PRESET_MARKET_DATA["gas_ccgt"]
+COAL = sp.PRESET_MARKET_DATA["hard_coal"]
 COAL_MWH_PER_TONNE = 6.978
 
 # Zones to include in the multi-zone spreads table.
@@ -70,9 +72,9 @@ def _build_spreads(start: date, end: date) -> pd.DataFrame:
     df = inputs.copy()
     df.index = pd.to_datetime(df.index)
     df["coal_eur_mwh"] = (df["coal_usd_t"] * df["eur_usd"]) / COAL_MWH_PER_TONNE
-    df["css"] = df["power_eur_mwh"] - df["ttf_eur_mwh"] / GAS_EFF - df["eua_eur_tco2"] * GAS_EF
-    df["cds"] = df["power_eur_mwh"] - df["coal_eur_mwh"] / COAL_EFF - df["eua_eur_tco2"] * COAL_EF
-    df["fss"] = df["css"] - df["cds"]
+    df["css"] = sp.clean_spark(df["power_eur_mwh"], df["ttf_eur_mwh"], df["eua_eur_tco2"], GAS)
+    df["cds"] = sp.clean_dark(df["power_eur_mwh"], df["coal_eur_mwh"], df["eua_eur_tco2"], COAL)
+    df["fss"] = sp.switching_spread(df["css"], df["cds"])
     df["regime_threshold"] = df["fss"].apply(lambda x: "gas" if x > 0 else "coal")
 
     try:
@@ -229,9 +231,9 @@ def _build_multi_zone_spreads(start: date, end: date) -> pd.DataFrame:
         df = inputs.copy()
         df.index = pd.to_datetime(df.index)
         coal_eur_mwh = (df["coal_usd_t"] * df["eur_usd"]) / COAL_MWH_PER_TONNE
-        css = df["power_eur_mwh"] - df["ttf_eur_mwh"] / GAS_EFF - df["eua_eur_tco2"] * GAS_EF
-        cds = df["power_eur_mwh"] - coal_eur_mwh / COAL_EFF - df["eua_eur_tco2"] * COAL_EF
-        fss = css - cds
+        css = sp.clean_spark(df["power_eur_mwh"], df["ttf_eur_mwh"], df["eua_eur_tco2"], GAS)
+        cds = sp.clean_dark(df["power_eur_mwh"], coal_eur_mwh, df["eua_eur_tco2"], COAL)
+        fss = sp.switching_spread(css, cds)
 
         zone_df = pd.DataFrame(
             {

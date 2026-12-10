@@ -2829,7 +2829,9 @@ def spreads_gas_power_passthrough():
     def _compute():
         import numpy as np
 
-        CCGT_EFFICIENCY = 0.49
+        from quant_lib.power.spreads import PRESET_MARKET_DATA
+
+        CCGT_EFFICIENCY = PRESET_MARKET_DATA["gas_ccgt"].efficiency
         THEORY_BETA = 1.0 / CCGT_EFFICIENCY
         ROLLING_WINDOW = 90
         FUNDAMENTAL_ZONES_LOCAL = ["DE-LU", "FR", "NL", "IT-NORD", "BE"]
@@ -3248,12 +3250,20 @@ def prices_fuel_switching_eua():
     Returns time series from 2021-10 (when EUA data starts) to present.
     """
     _rate_limited()
-    df = db.query("""
+    from quant_lib.power.spreads import PRESET_MARKET_DATA
+
+    gas, coal = PRESET_MARKET_DATA["gas_ccgt"], PRESET_MARKET_DATA["hard_coal"]
+    # Same algebra as the docstring, constants from the preset (0.49, 0.36, 0.96 - 0.364).
+    switch = (
+        f"(ttf / {gas.efficiency!r} - coal_eur_mwh / {coal.efficiency!r}) "
+        f"/ {coal.ef_t_per_mwh_e - gas.ef_t_per_mwh_e!r}"
+    )
+    df = db.query(f"""
         SELECT
             price_date,
             eua,
-            (ttf / 0.49 - coal_eur_mwh / 0.36) / 0.596 AS eua_switching,
-            eua - (ttf / 0.49 - coal_eur_mwh / 0.36) / 0.596 AS eua_premium
+            {switch} AS eua_switching,
+            eua - {switch} AS eua_premium
         FROM spreads_daily
         WHERE ttf IS NOT NULL
           AND eua IS NOT NULL
@@ -4188,6 +4198,7 @@ def imbalance_dispatch():
             if "avg_sell_price_eur" in kv
             else None,
             trailing_days=int(kv["trailing_days"]) if "trailing_days" in kv else None,
+            days_failed=int(kv["days_failed"]) if "days_failed" in kv else None,
         )
 
     return BatteryResponse(

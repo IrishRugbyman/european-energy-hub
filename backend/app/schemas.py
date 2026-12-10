@@ -587,6 +587,8 @@ class BatterySummary(BaseModel):
     avg_buy_price_eur: float | None
     avg_sell_price_eur: float | None
     trailing_days: int | None
+    # Days whose LP was not a proven optimum: skipped, never shown as zero-profit days.
+    days_failed: int | None = None
 
 
 class BatteryResponse(BaseModel):

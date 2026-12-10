@@ -39,6 +39,31 @@ FUNDAMENTAL_ZONES = ["DE-LU", "FR", "NL", "IT-NORD", "BE"]
 # (P42-P46) reads through this, so the canonical signal is genuinely tradeable.
 FUNDAMENTAL_SOURCE = "forecast"
 
+# Fuel/EUA daily prices reach the power model with a one-day lag (FP-D3, wave 2): the
+# day-D base price cleared at the D-1 auction, so a TTF/EUA close dated D was not known.
+# Each power day takes the last prices_daily row dated on or before D - FUEL_LAG_DAYS, no
+# older than FUEL_MAX_STALE_DAYS beyond that. The sample stays the trading days (power days
+# that have a same-day TTF print): weekends and holidays are NOT carried forward into the
+# signal sample, so the universe is the pre-migration one. Descriptive endpoints in main.py (pass-through
+# correlation, rolling beta) keep the same-day join on purpose.
+FUEL_LAG_DAYS = 1
+FUEL_MAX_STALE_DAYS = 7
+PRICES_ASOF_JOIN = (
+    "ASOF JOIN (SELECT price_date + " + str(FUEL_LAG_DAYS) + " AS avail_date, "
+    "ttf_eur_mwh, eua_eur_t FROM prices_daily "
+    "WHERE ttf_eur_mwh IS NOT NULL) pr "
+    "ON p.price_date >= pr.avail_date"
+)
+PRICES_FRESH = f"AND p.price_date - pr.avail_date <= {FUEL_MAX_STALE_DAYS}"
+# Trading-day sample filters (same rows the same-day join kept).
+TRADING_DAY_TTF_EUA = (
+    "AND p.price_date IN (SELECT price_date FROM prices_daily "
+    "WHERE ttf_eur_mwh IS NOT NULL AND eua_eur_t IS NOT NULL)"
+)
+TRADING_DAY_TTF = (
+    "AND p.price_date IN (SELECT price_date FROM prices_daily WHERE ttf_eur_mwh IS NOT NULL)"
+)
+
 # Rolling window for OLS fit (days)
 OLS_WINDOW = 365
 
@@ -470,10 +495,12 @@ def _fetch_fundamental_features(query_fn: Callable, zone: str, source: str = FUN
                 g.{load_col}  AS load_mw,
                 COALESCE(g.nuclear_lag1_gw, 0.0) AS nuclear_lag1_gw
             FROM power_daily p
-            JOIN prices_daily pr ON p.price_date = pr.price_date
+            {PRICES_ASOF_JOIN}
             JOIN generation_forecast_daily g ON p.price_date = g.gen_date AND g.zone = p.zone
             WHERE p.zone = ?
               AND p.base_eur IS NOT NULL
+              {PRICES_FRESH}
+              {TRADING_DAY_TTF_EUA}
               AND pr.ttf_eur_mwh IS NOT NULL
               AND pr.eua_eur_t IS NOT NULL
               AND g.{wind_col} IS NOT NULL
@@ -2666,13 +2693,15 @@ def _fetch_fundamental_features_with_storage(
                 COALESCE(g.nuclear_lag1_gw, 0.0) AS nuclear_lag1_gw,
                 (s.full_pct - ss.avg5) AS eu_storage_dev_pct
             FROM power_daily p
-            JOIN prices_daily pr ON p.price_date = pr.price_date
+            {PRICES_ASOF_JOIN}
             JOIN generation_forecast_daily g ON p.price_date = g.gen_date AND g.zone = p.zone
             LEFT JOIN storage_history s ON s.gas_day = p.price_date AND s.country = 'EU'
             LEFT JOIN storage_seasonal ss
                 ON ss.country = 'EU' AND ss.doy = dayofyear(p.price_date)
             WHERE p.zone = ?
               AND p.base_eur IS NOT NULL
+              {PRICES_FRESH}
+              {TRADING_DAY_TTF_EUA}
               AND pr.ttf_eur_mwh IS NOT NULL
               AND pr.eua_eur_t IS NOT NULL
               AND g.{wind_col} IS NOT NULL
@@ -2973,10 +3002,12 @@ def _fetch_fundamental_features_with_load_err(
                 g.nuclear_lag1_gw,
                 g.load_err_lag1_gw
             FROM power_daily p
-            JOIN prices_daily pr ON p.price_date = pr.price_date
+            {PRICES_ASOF_JOIN}
             JOIN gf g ON p.price_date = g.gen_date AND g.zone = p.zone
             WHERE p.zone = ?
               AND p.base_eur IS NOT NULL
+              {PRICES_FRESH}
+              {TRADING_DAY_TTF}
               AND pr.ttf_eur_mwh IS NOT NULL
               AND g.wind_pct IS NOT NULL
               AND g.solar_pct IS NOT NULL
