@@ -18,9 +18,21 @@ export interface ModelInfo {
 export const MODEL_INFO: Record<string, ModelInfo> = {
   naive_d1: { label: 'Naive D-1', desc: 'Same hour yesterday. The baseline every model is compared with.' },
   snaive_d7: { label: 'Seasonal naive D-7', desc: 'Same hour, same weekday last week.' },
+  snaive_dt: {
+    label: 'Naive, last same day type (backtest only)',
+    desc: 'Same hour on the last earlier day of the same German day type: a working day reads the last working day, a Saturday the last Saturday, a Sunday or public holiday the last Sunday or holiday. A reference rule, not issued.',
+  },
   fund_causal: {
     label: 'Fundamental (causal)',
     desc: 'Ridge on the price minus the gas marginal cost, lagged spreads, fuel levels and calendar: only inputs known at issue.',
+  },
+  fund_causal_dt: {
+    label: 'Fundamental (causal) + German calendar (backtest only)',
+    desc: 'The causal model with the hour x weekend calendar replaced by hour x day type (working day, Saturday, Sunday or holiday), the share of Germans on a regional holiday, bridge days, holiday eves, the Christmas period, runs of days off, and the price of the last same-type day.',
+  },
+  fund_wx_dt: {
+    label: 'Fundamental + weather + German calendar',
+    desc: 'The weather model with the same German calendar features. Issued at 10:50 Berlin from 2026-12-12, after passing the promotion gate (CRPS 13.47 -> 13.36, Diebold-Mariano p = 0.03); the gain is on working days, not on public holidays.',
   },
   fund_wx: {
     label: 'Fundamental + weather',
@@ -42,6 +54,10 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
     label: 'Fundamental + weather, calibrated (backtest only)',
     desc: 'The weather model with the same calibration. Backtest only: not yet issued live.',
   },
+  fund_wx_dt_cal: {
+    label: 'Fundamental + weather + calendar, calibrated (backtest only)',
+    desc: 'The calendar weather model with the same calibration. Backtest only.',
+  },
   fund_d1fc_cal: {
     label: 'Fundamental + D+1 forecasts, calibrated (backtest only)',
     desc: 'The D+1-forecast model with the same calibration. Backtest only: not yet issued live.',
@@ -57,6 +73,10 @@ export const MODEL_COLORS: Record<string, string> = {
   fund_causal: 'hsl(200 80% 60%)',
   fund_wx: 'hsl(280 65% 65%)',
   fund_wx_noload: 'hsl(320 60% 65%)',
+  snaive_dt: 'hsl(38 70% 75%)',
+  fund_causal_dt: 'hsl(190 70% 45%)',
+  fund_wx_dt: 'hsl(265 75% 55%)',
+  fund_wx_dt_cal: 'hsl(265 75% 72%)',
   fund_d1fc: 'hsl(142 70% 55%)',
   fund_causal_cal: 'hsl(200 80% 75%)',
   fund_wx_cal: 'hsl(280 65% 78%)',
