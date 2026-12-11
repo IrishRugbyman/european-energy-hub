@@ -1150,6 +1150,14 @@ def _seed_db(path: str) -> None:
     _seed_hedge(conn)
     conn.close()
 
+    # Wave 3: the model endpoints serve frozen tables, so build them the way refresh.py does
+    # (second pass over the committed market tables). A silent failure would leave every
+    # model endpoint 503, so insist on success.
+    from analytics.frozen import freeze_snapshot
+
+    error = freeze_snapshot(path)
+    assert error is None, error
+
 
 @pytest.fixture(scope="session")
 def seeded_db():

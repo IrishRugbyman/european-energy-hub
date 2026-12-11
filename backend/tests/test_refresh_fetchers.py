@@ -68,7 +68,7 @@ def test_ingest_fetchers_excludes_disabled_fetchers():
 def test_imbalance_and_hydro_sources_are_ingested():
     """The series that silently froze (or would silently go stale next to one that doesn't)
     must stay wired up. nrv-saldo-de writes the same table as rebap-de (imbalance_prices_de)
-    and feeds compute_rebap_signal's nrv_dev_lag1 feature - if it drops out of the list while
+    and feeds build_rebap_signal's nrv_dev_lag1 feature - if it drops out of the list while
     rebap-de stays in, nrv_mean_mw goes stale silently next to columns that keep updating.
     """
     for fetcher in ("rebap-de", "nrv-saldo-de", "entso-e-hydro"):

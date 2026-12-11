@@ -27,7 +27,8 @@ routers as a drive-by refactor.
 ## The two kinds of analytics module
 
 This is the single most important distinction in the backend, and the directory does not
-advertise it.
+advertise it. Since Wave 3 (2026-12-11) **no model is fitted per request**: a module that
+fits anything runs at build time, on the snapshot it is about to be served from.
 
 **Build-time** (`gas`, `lng`, `power`, `spreads`, `flows`, `generation`, `island`,
 `imbalance.build_imbalance_tables`, `congestion`, `gas_flows`, `divergence`, `hydro`,
@@ -38,11 +39,17 @@ advertise it.
 `heat_risk` and `us_power` are the exceptions that call an external HTTP API (Open-Meteo,
 EIA) instead of PostgreSQL.
 
-**Request-time** (`fundamental.py`, `nuclear.py`, `imbalance.compute_rebap_signal`):
-imported lazily inside the endpoint body and called per request. They take a `query_fn`
-(always `db.query`) and read **energy_hub.duckdb**. They have no refresh dependency, which
-is what makes them testable against the fixture DB and what makes a model change deploy with
-a service restart rather than a rebuild.
+**Frozen** (`frozen.py`, `imbalance.build_rebap_signal`, and the `da_fair_value` package
+at `~/quant/power/da-fair-value`): the second pass of the refresh. They take a `query_fn`
+over the **just-written** energy_hub snapshot (not market_data), fit the models once, and
+store each endpoint's JSON payload in a `frozen_*` table (columns `key, payload, as_of,
+built_at, model_version, data_end`). Endpoints read those tables with `_frozen(table, key)`
+in main.py and rebuild their response model from the payload, so what is served is
+byte-for-byte what the build computed. A model change therefore deploys with a **refresh**,
+not just a restart.
+
+**Request-time** (`nuclear.py`): the only module left that computes per request. It runs
+SQL aggregations (no model fit) over energy_hub.duckdb through `db.query`.
 
 ## Hard rules
 
@@ -72,6 +79,11 @@ throughout a ~10 minute rebuild without ever contending on the file.
 All four properties are load-bearing: temp file, single transaction with rollback + unlink on
 failure, atomic rename, sidecar bump. Keep them in any change to the write path.
 
+Between the commit and the rename sits the second pass (`analytics/frozen.py`, see "Frozen
+model results"): it writes the `frozen_*` tables into the same temp file in its own
+transaction, so a snapshot is never swapped in without frozen tables built from its own
+market tables.
+
 ## The ingest step
 
 `INGEST_FETCHERS` in refresh.py is a list of bare strings shelled out to market-data's
@@ -87,35 +99,46 @@ fetcher and the guards apply automatically; remove one and expect a red test.
 backoff ladder, so a rate-limited fetcher can legitimately sit for ~15 min per chunk. Every
 value must stay under the unit's `TimeoutStartSec=3600` or it can never fire.
 
-## Request-time compute and the TTL cache
+## Frozen model results and the TTL cache
 
-The `/spreads` model endpoints refit walk-forward OLS/LightGBM on every request. They are all
-wrapped in `_cached_compute(key, fn, ttl)`, an in-process dict + lock:
+`refresh.py` calls `analytics.frozen.freeze_snapshot(ENERGY_DB_TMP)` after the market tables
+are committed and BEFORE the atomic swap. It opens the new file, runs
+`da_fair_value.build.build_frozen` (22 tables) and `imbalance.build_rebap_signal`
+(`frozen_rebap_signal`) with a `query_fn` over that file, and writes all 23 `frozen_*` tables
+in a second transaction. About 10 s and 300 MB peak on the 26 MB snapshot.
 
-| TTL | Used for |
-|---|---|
-| 300 s | signal-freshness endpoints (`fundamental_{zone}`, `signal_snapshot`) |
-| 600 s | the `_API_CACHE_TTL` default |
-| 3600 s | backtests, robustness sweeps, seasonality: expensive and slow-moving |
+Tables: one per endpoint, `key` = zone for per-zone endpoints and `''` for single-payload
+ones. A key with no row (not enough data) gives the same 503 the endpoint always gave.
+`as_of` is the last date the result covers, `built_at` the refresh time, `model_version`
+`da-fair-value <ver>+<hash of fundamental.py>`, `data_end` the last power_daily date.
+Every served response carries `as_of` and `built_at`; `/api/market-pulse` carries
+`signal_built_at`.
 
-Any new endpoint that fits a model must be wrapped, and **the cache key must include every
-parameter** (`f"nl_model_{zone}"`, not `"nl_model"`) or one zone's result will be served for
-another. The cache is per-process and dies on restart; that is fine, the frontend's 1 h
-`staleTime` means the first visitor after a refresh warms it for everyone else.
+**Failure policy.** The rebuilt market tables are never lost to a model bug. If the build or
+its write raises, the second transaction rolls back, all 23 frozen tables are created EMPTY,
+`meta` gets `frozen_build_status='failed'` and `frozen_build_error`, and the swap still
+happens. The endpoints then answer 503 naming the error until the next good refresh
+(`meta.frozen_build_status='ok'`). Only a failure to write that marker raises, which unlinks
+the temp file and exits 1 like any rebuild failure. The previous snapshot's frozen results are
+not carried over (decided by the lead; carrying them over is the alternative).
 
-## analytics/fundamental.py
+Add a frozen endpoint: add the compute function to `PER_ZONE_TABLES`/`SINGLE_TABLES` in
+`da_fair_value/build.py`, read it in main.py with `_frozen`, give the response model
+`FrozenStamp` as its base (`as_of`, `built_at`), and rely on the seeded fixture: conftest
+runs `freeze_snapshot` on the seeded DB and asserts it succeeded.
 
-3.4k lines, the whole `/spreads` signal stack: linear fundamental model -> nonlinear
-(low-wind knot) -> enriched (residual demand, dTTF, nuclear) -> GBM -> portfolio backtest,
-plus the factor tests (storage, load error, reBAP z-score, zone signal correlations) and the
-robustness layer (deflated Sharpe, PSR, block-bootstrap CI).
+`_cached_compute(key, fn, ttl)` still exists for the SQL-aggregation endpoints (3600 s for
+`gas_storage_analogs`, `ttf_winter_premium`, `re_merit_order`, ...). Its key must include
+every parameter. It is no longer used for any model fit.
 
-Conventions to preserve: every entry point takes `query_fn` as its first argument so it can
-be pointed at a fixture DB; walk-forward only (`WF_MIN_TRAIN` before the first OOS
-prediction, `WF_MAX_OOS` caps the evaluation window to bound response time); costs are
-explicit (`EDGE_NET_COST`, `COST_GRID`); the bootstrap seed is fixed (`PORTFOLIO_BOOT_SEED`)
-so a reported CI is reproducible across requests. Do not add an endpoint that reports
-in-sample fit as though it were performance.
+## The models: `~/quant/power/da-fair-value`
+
+`fundamental.py` (3.4k lines, the whole `/spreads` signal stack) moved to the
+`da_fair_value` package on 2026-12-11, verbatim; its own CLAUDE.md describes the stack and
+its conventions (walk-forward only, explicit costs, fixed bootstrap seed, `query_fn` first).
+Energy depends on it as an editable path (`[tool.uv.sources]`), as it does on
+`~/quant/power-balancing/imbalance` for the reBAP signal (`imbalance.models.tc_ols`).
+Editing a model means editing that repo, then running a refresh.
 
 ## Middleware and serving
 

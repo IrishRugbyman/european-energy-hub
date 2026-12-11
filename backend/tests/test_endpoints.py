@@ -678,7 +678,7 @@ def test_imbalance_signal(client):
     assert 0 < data["naive_pos_rate_pct"] <= 100
     assert data["cost_per_mwh"] == 2.0
     # model / naive_excess (excess-basis) and structural_long (level-basis, reported
-    # separately - see analytics.imbalance.compute_rebap_signal)
+    # separately - see analytics.imbalance.build_rebap_signal)
     for block in ("model", "naive_excess", "structural_long"):
         b = data[block]
         assert "sharpe" in b and "cum_pnl" in b and "max_dd_eur" in b

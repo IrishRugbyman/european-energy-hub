@@ -4,6 +4,36 @@
 
 - [2026-Q2](changelog/2026-Q2.md) - 108 entries, 2026-06-12 to 2026-06-28
 
+## 2026-12-11 - Wave 3: dated frozen outputs instead of per-request refits
+
+The `/spreads` fair-value stack and the reBAP signal no longer fit on request. The refresh
+fits them once on the snapshot it just built and stores each endpoint's payload in a
+`frozen_*` table; the API replays it with `as_of` and `built_at`. Not in the served snapshot
+until the next `refresh.py` run and an API restart (deploy order in the Wave 3 report).
+
+- **Models.** `analytics/fundamental.py` moved verbatim to the new repo
+  `~/quant/power/da-fair-value` (`da_fair_value.fundamental`); `analytics/sharpe_payload.py`
+  went with it. `compute_rebap_signal` became `analytics.imbalance.build_rebap_signal`, built on
+  `imbalance.models.tc_ols` (`~/quant/power-balancing/imbalance`).
+- **Build.** `analytics/frozen.py::freeze_snapshot`, called by `refresh.py` after the commit
+  and before `os.replace`: 23 tables, ~10 s, ~290 MB peak RSS on the 26 MB snapshot (refresh
+  unit: `MemoryMax=4G`, earlier peak 689 MB). A model failure writes empty frozen tables plus
+  `meta.frozen_build_status='failed'` and the swap still happens.
+- **Endpoints.** 23 endpoints (the market-pulse strip included) read frozen rows (`_frozen`); no `_cached_compute` is left on a
+  model fit. Responses gain `as_of` / `built_at` (`FrozenStamp`); `/api/market-pulse` gains
+  `signal_built_at`. Storage and load-error factor tests now upper-case the zone and serve
+  only the five fundamental zones (before: any zone with data was fitted on demand).
+- **Parity.** On a scratch copy of the live snapshot: 77 calls (every frozen endpoint, all
+  five zones, plus the 400 and 503 paths), old code vs frozen tables: 76 identical at
+  tolerance 0.0 (bit-identical JSON, including fixed-seed bootstraps and the GBM); the one
+  difference is the wording of a 503 `detail` for an unknown zone.
+- **Frontend.** `FrozenStamp` under each signal ("as of ..., fitted ...") and research
+  ("frozen research, built ..., data to ...") panel.
+- **Tests.** Backend 299 -> 313 (2 fuel-join tests moved to da-fair-value, 16 new in
+  `tests/test_frozen.py`: second pass success, failure marker, rollback, endpoint replay,
+  missing table, missing key, failed-freeze detail, empty pulse strip); da-fair-value 10;
+  vitest 172 -> 176.
+
 ## 2026-12-10 - Wave 2: battery, spreads and the daily signal tables onto quant-lib
 
 Decisions FP-D1, D3, D4, D6 (`~/quant/docs/audit/wave2/decisions.md`). Not yet in the served

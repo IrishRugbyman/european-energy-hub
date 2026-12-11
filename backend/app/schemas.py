@@ -3,6 +3,17 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 
+class FrozenStamp(BaseModel):
+    """Provenance of a frozen model result (Wave 3): refresh builds it once, the API replays it.
+
+    ``as_of`` is the last date the result covers, ``built_at`` the UTC time of the refresh
+    that fitted it. Subclasses that already declare ``as_of`` keep their own declaration.
+    """
+
+    as_of: str | None = None
+    built_at: str | None = None
+
+
 class HealthResponse(BaseModel):
     ok: bool
     refreshed_at_gas: str | None = None
@@ -756,7 +767,7 @@ class RebapSignalToday(BaseModel):
     nrv_dev_lag1: float
 
 
-class RebapSignalResponse(BaseModel):
+class RebapSignalResponse(FrozenStamp):
     n_oos: int
     accuracy_pct: float
     naive_accuracy_pct: float
@@ -1202,7 +1213,7 @@ class RollingCoefPoint(BaseModel):
     r2: float
 
 
-class FundamentalModelResponse(BaseModel):
+class FundamentalModelResponse(FrozenStamp):
     zone: str
     coefficients: FundamentalCoefficients
     series: list[FundamentalPoint]
@@ -1220,7 +1231,7 @@ class SignalSnapshotRow(BaseModel):
     r2: float
 
 
-class SignalSnapshotResponse(BaseModel):
+class SignalSnapshotResponse(FrozenStamp):
     as_of: str | None
     rows: list[SignalSnapshotRow]
 
@@ -1260,7 +1271,7 @@ class WindPriceInterpretation(BaseModel):
     cv_high_wind_pct: float | None
 
 
-class WindPriceAnalysisResponse(BaseModel):
+class WindPriceAnalysisResponse(FrozenStamp):
     zone: str
     as_of: str | None
     bins: list[WindPriceBin]
@@ -1289,7 +1300,7 @@ class BacktestStats(BaseModel):
     pnl_std: float
 
 
-class FundamentalBacktestResponse(BaseModel):
+class FundamentalBacktestResponse(FrozenStamp):
     zone: str
     equity: list[BacktestEquityPoint]
     stats: BacktestStats
@@ -1322,7 +1333,7 @@ class NonlinearScatterPoint(BaseModel):
     pred_nonlinear: float
 
 
-class NonlinearModelResponse(BaseModel):
+class NonlinearModelResponse(FrozenStamp):
     zone: str
     as_of: str | None
     n_oos: int
@@ -1366,7 +1377,7 @@ class LookaheadPremium(BaseModel):
     premium_sharpe: float | None
 
 
-class NonlinearBacktestResponse(BaseModel):
+class NonlinearBacktestResponse(FrozenStamp):
     zone: str
     as_of: str | None
     n_eval: int
@@ -1397,7 +1408,7 @@ class CostRobustnessGross(BaseModel):
     nonlinear_cum_pnl: float
 
 
-class CostRobustnessResponse(BaseModel):
+class CostRobustnessResponse(FrozenStamp):
     zone: str
     as_of: str | None
     n_eval: int
@@ -1420,7 +1431,7 @@ class EdgeByZoneRow(BaseModel):
     cum_pnl_delta_gross: float
 
 
-class EdgeByZoneResponse(BaseModel):
+class EdgeByZoneResponse(FrozenStamp):
     cost: float
     zones: list[EdgeByZoneRow]
     slope: float | None
@@ -1453,7 +1464,7 @@ class EnrichedModelImprovement(BaseModel):
     sharpe_delta: float | None
 
 
-class EnrichedModelResponse(BaseModel):
+class EnrichedModelResponse(FrozenStamp):
     zone: str
     as_of: str | None
     n_oos: int
@@ -1473,7 +1484,7 @@ class NuclearWindCoef(BaseModel):
     cv: float | None
 
 
-class NuclearWindInteractionResponse(BaseModel):
+class NuclearWindInteractionResponse(FrozenStamp):
     zone: str
     as_of: str | None
     n_oos: int
@@ -1531,7 +1542,7 @@ class ResidualMeanReversionRow(BaseModel):
     mean_reverting: bool
 
 
-class ResidualMeanReversionResponse(BaseModel):
+class ResidualMeanReversionResponse(FrozenStamp):
     zones: list[ResidualMeanReversionRow]
     n_zones: int
     n_mean_reverting: int
@@ -1552,7 +1563,7 @@ class PortfolioSignificance(BaseModel):
     bootstrap_de_lu: BootstrapSharpeCI | None = None
 
 
-class PortfolioBacktestResponse(BaseModel):
+class PortfolioBacktestResponse(FrozenStamp):
     as_of: str | None
     n_days: int
     cost: float
@@ -1578,7 +1589,7 @@ class GbmPartialPoint(BaseModel):
     pred_centered: float
 
 
-class GbmModelResponse(BaseModel):
+class GbmModelResponse(FrozenStamp):
     zone: str
     as_of: str | None
     n_oos: int
@@ -1612,7 +1623,7 @@ class RegimeAwareEquityPoint(BaseModel):
     wind_pct: float
 
 
-class RegimeAwareBacktestResponse(BaseModel):
+class RegimeAwareBacktestResponse(FrozenStamp):
     zone: str
     as_of: str | None
     n_eval: int
@@ -1782,6 +1793,7 @@ class MarketPulseResponse(BaseModel):
     spreads: list[MarketPulseSpread]
     rebap_today_mean: float | None
     signal: list[MarketPulseSignal]
+    signal_built_at: str | None = None  # when the frozen z-score strip was fitted
 
 
 # --- Holding period sensitivity ---
@@ -1797,7 +1809,7 @@ class HoldingPeriodRow(BaseModel):
     max_dd: float | None
 
 
-class HoldingPeriodResponse(BaseModel):
+class HoldingPeriodResponse(FrozenStamp):
     zone: str
     cost: float
     signal_window: int
@@ -1822,7 +1834,7 @@ class ZonePostureRow(BaseModel):
     caveat: str | None
 
 
-class SignalPostureResponse(BaseModel):
+class SignalPostureResponse(FrozenStamp):
     as_of: str | None
     zones: list[ZonePostureRow]
     n_fade: int
@@ -1855,7 +1867,7 @@ class RebapZscoreDoseBucket(BaseModel):
     med_rebap: float
 
 
-class RebapZscoreCorrelationResponse(BaseModel):
+class RebapZscoreCorrelationResponse(FrozenStamp):
     n: int
     pearson_r: float
     spearman_r: float
@@ -1895,7 +1907,7 @@ class StorageFactorScatterPoint(BaseModel):
     residual: float
 
 
-class StorageFactorTestResponse(BaseModel):
+class StorageFactorTestResponse(FrozenStamp):
     zone: str
     as_of: str
     n_oos: int
@@ -1927,7 +1939,7 @@ class LoadErrorRollingPoint(BaseModel):
     corr: float
 
 
-class LoadErrorFactorTestResponse(BaseModel):
+class LoadErrorFactorTestResponse(FrozenStamp):
     zone: str
     as_of: str
     n_oos: int
@@ -2059,7 +2071,7 @@ class RegimeConditionalZoneRow(BaseModel):
     transition: RegimeStats | None = None
 
 
-class RegimeConditionalResponse(BaseModel):
+class RegimeConditionalResponse(FrozenStamp):
     as_of: str
     current_regime: str
     current_fss: float
@@ -2217,7 +2229,7 @@ class ZoneSignalPair(BaseModel):
     series: list[ZoneSignalPairSeries]
 
 
-class ZoneSignalCorrelationResponse(BaseModel):
+class ZoneSignalCorrelationResponse(FrozenStamp):
     zones: list[str]
     n_oos: int
     as_of: str

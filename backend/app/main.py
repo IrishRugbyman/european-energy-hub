@@ -6,6 +6,7 @@ Port :8004. Read-only against energy_hub.duckdb (rebuilt by scripts/refresh.py).
 
 from __future__ import annotations
 
+import json
 import math
 import statistics
 import threading
@@ -15,6 +16,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 import pandas as pd
+from da_fair_value.fundamental import FUNDAMENTAL_ZONES
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -348,6 +350,43 @@ def _cached_compute(key: str, fn: Callable[[], Any], ttl: int = _API_CACHE_TTL) 
     with _API_CACHE_LOCK:
         _API_CACHE[key] = (now, result)
     return result
+
+
+# ---------------------------------------------------------------------------
+# Frozen model results (Wave 3). The refresh job fits the DA fair-value stack and the
+# reBAP signal once, on the snapshot it just built, and stores each endpoint's payload in a
+# `frozen_*` table (analytics/frozen.py). Endpoints read those tables and never fit.
+# ---------------------------------------------------------------------------
+
+
+def _frozen(table: str, key: str = "") -> tuple[Any, dict]:
+    """Return ``(payload, meta)`` of one frozen row, or ``(None, {})`` if absent.
+
+    ``meta`` carries ``as_of``, ``built_at``, ``model_version`` and ``data_end``. A missing
+    table (older snapshot) reads as an empty frame in ``db.query``, so it lands here too.
+    """
+    df = db.query(
+        f"SELECT payload, as_of, built_at, model_version, data_end FROM {table} WHERE key = ?",
+        [key],
+    )
+    if df is None or df.empty:
+        return None, {}
+    row = df.iloc[0]
+    meta = {c: (None if pd.isna(row[c]) else str(row[c])) for c in df.columns if c != "payload"}
+    return json.loads(row["payload"]), meta
+
+
+def _frozen_unavailable(what: str) -> HTTPException:
+    """503 for an absent frozen row; names the build error when the last freeze failed."""
+    status = db.query("SELECT value FROM meta WHERE key = 'frozen_build_status'")
+    if status is not None and not status.empty and status.iloc[0]["value"] == "failed":
+        err = db.scalar("SELECT value FROM meta WHERE key = 'frozen_build_error'", default="")
+        return HTTPException(
+            status_code=503, detail=f"No frozen {what}: the last refresh failed to build it ({err})"
+        )
+    return HTTPException(
+        status_code=503, detail=f"No frozen {what}: insufficient data or not built yet"
+    )
 
 
 limiter = Limiter(key_func=get_remote_address, default_limits=["120/minute"])
@@ -3010,15 +3049,9 @@ def spreads_regime_conditional_pnl():
     current regime, and current FSS value.
     """
     _rate_limited()
-    from analytics.fundamental import compute_regime_conditional_pnl
-
-    result = _cached_compute(
-        "regime_conditional_pnl",
-        lambda: compute_regime_conditional_pnl(db.query),
-        ttl=3600,
-    )
+    result, meta = _frozen("frozen_regime_conditional_pnl", "")
     if not result or not result.get("zones"):
-        raise HTTPException(status_code=503, detail="Insufficient data for regime-conditional P&L")
+        raise _frozen_unavailable("regime conditional pnl")
 
     def _stats(d: dict | None) -> RegimeStats | None:
         if d is None:
@@ -3036,6 +3069,7 @@ def spreads_regime_conditional_pnl():
     ]
     port = result.get("portfolio", {})
     return RegimeConditionalResponse(
+        built_at=meta["built_at"],
         as_of=result["as_of"],
         current_regime=result["current_regime"],
         current_fss=result["current_fss"],
@@ -4218,13 +4252,12 @@ def imbalance_signal():
       nrv_dev_lag1   D-1 deviation of NRV-Saldo from its 5-day trailing mean
 
     Walk-forward OLS (252-day window, 1-day OOS), P&L net of 2 EUR/MWh round-trip cost,
-    booked on the excess (not the level) - see `analytics.imbalance.compute_rebap_signal`.
+    booked on the excess (not the level) - see `analytics.imbalance.build_rebap_signal`. Frozen
+    by the refresh job.
     """
-    from analytics.imbalance import compute_rebap_signal
-
-    result = compute_rebap_signal(db.query)
+    result, meta = _frozen("frozen_rebap_signal", "")
     if not result:
-        raise HTTPException(status_code=503, detail="Insufficient data for reBAP signal")
+        raise _frozen_unavailable("reBAP signal")
 
     def perf(d):
         return RebapSignalPerfBlock(
@@ -4238,6 +4271,8 @@ def imbalance_signal():
 
     c = result["coef"]
     return RebapSignalResponse(
+        as_of=meta["as_of"],
+        built_at=meta["built_at"],
         n_oos=result["n_oos"],
         accuracy_pct=result["accuracy_pct"],
         naive_accuracy_pct=result["naive_accuracy_pct"],
@@ -5137,21 +5172,19 @@ def spreads_fundamental_model(zone: str = "DE-LU"):
     IT-NORD, BE.
     """
     _rate_limited()
-    from analytics.fundamental import FUNDAMENTAL_ZONES, compute_fundamental_model
-
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
 
-    result = _cached_compute(
-        f"fundamental_{zone}", lambda: compute_fundamental_model(db.query, zone), ttl=300
-    )
+    result, meta = _frozen("frozen_fundamental_model", zone)
 
     if not result:
-        raise HTTPException(status_code=503, detail="Insufficient data for fundamental model")
+        raise _frozen_unavailable("fundamental model")
 
     coef = result["coefficients"]
     return FundamentalModelResponse(
+        built_at=meta["built_at"],
+        as_of=meta["as_of"],
         zone=result["zone"],
         coefficients=FundamentalCoefficients(
             intercept=coef["intercept"],
@@ -5188,41 +5221,16 @@ def spreads_fundamental_model(zone: str = "DE-LU"):
 def spreads_signal_snapshot():
     """Current fundamental z-score for all modelled zones (DE-LU/FR/NL/IT-NORD/BE).
 
-    Runs the OLS fundamental value model for each zone and returns a compact
-    signal snapshot sorted by absolute z-score descending. Used to show a
-    cross-zone signal dashboard without requiring 5 separate API calls.
+    A compact signal snapshot sorted by absolute z-score descending, frozen by the refresh
+    job from the per-zone OLS fundamental model. Used to show a cross-zone signal dashboard
+    without requiring 5 separate API calls.
     """
     _rate_limited()
-    from analytics.fundamental import FUNDAMENTAL_ZONES, compute_fundamental_model
-
-    def _build_snapshot():
-        _rows = []
-        _as_of = None
-        for z in FUNDAMENTAL_ZONES:
-            result = compute_fundamental_model(db.query, z)
-            if not result:
-                continue
-            cur = result["current"]
-            coef = result["coefficients"]
-            _rows.append(
-                {
-                    "zone": z,
-                    "actual": cur["actual"],
-                    "fitted": cur["fitted"],
-                    "residual": cur["residual"],
-                    "zscore": cur["zscore"],
-                    "pct_rank_1yr": cur["pct_rank_1yr"],
-                    "r2": coef["r2"],
-                }
-            )
-            if not _as_of and result["series"]:
-                _as_of = result["series"][-1]["price_date"]
-        _rows.sort(key=lambda r: abs(r["zscore"]), reverse=True)
-        return {"as_of": _as_of, "rows": _rows}
-
-    cached = _cached_compute("signal_snapshot", _build_snapshot, ttl=300)
+    cached, meta = _frozen("frozen_signal_snapshot", "")
+    if not cached:
+        raise _frozen_unavailable("signal snapshot")
     rows = [SignalSnapshotRow(**r) for r in cached["rows"]]
-    return SignalSnapshotResponse(as_of=cached["as_of"], rows=rows)
+    return SignalSnapshotResponse(as_of=cached["as_of"], built_at=meta["built_at"], rows=rows)
 
 
 @app.get("/api/spreads/fundamental-backtest", response_model=FundamentalBacktestResponse)
@@ -5235,20 +5243,18 @@ def spreads_fundamental_backtest(zone: str = "DE-LU"):
     to fit the OLS model) and out-of-sample (all earlier data).
     """
     _rate_limited()
-    from analytics.fundamental import FUNDAMENTAL_ZONES, compute_fundamental_backtest
-
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
 
-    result = _cached_compute(
-        f"fundamental_bt_{zone}", lambda: compute_fundamental_backtest(db.query, zone), ttl=3600
-    )
+    result, meta = _frozen("frozen_fundamental_backtest", zone)
     if not result:
-        raise HTTPException(status_code=503, detail="Insufficient data for backtest")
+        raise _frozen_unavailable("fundamental backtest")
 
     stats = result["stats"]
     return FundamentalBacktestResponse(
+        built_at=meta["built_at"],
+        as_of=meta["as_of"],
         zone=result["zone"],
         equity=[BacktestEquityPoint(**p) for p in result["equity"]],
         stats=BacktestStats(
@@ -5276,20 +5282,17 @@ def spreads_wind_price_analysis(zone: str = "DE-LU"):
     the empirical motivation for nonlinear ML models.
     """
     _rate_limited()
-    from analytics.fundamental import FUNDAMENTAL_ZONES, compute_wind_price_analysis
-
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
 
-    result = _cached_compute(
-        f"wind_price_{zone}", lambda: compute_wind_price_analysis(db.query, zone), ttl=3600
-    )
+    result, meta = _frozen("frozen_wind_price_analysis", zone)
     if not result:
-        raise HTTPException(status_code=503, detail="Insufficient data for wind-price analysis")
+        raise _frozen_unavailable("wind price analysis")
 
     interp = result["interpretation"]
     return WindPriceAnalysisResponse(
+        built_at=meta["built_at"],
         zone=result["zone"],
         as_of=result.get("as_of"),
         bins=[WindPriceBin(**b) for b in result["bins"]],
@@ -5312,17 +5315,13 @@ def spreads_nonlinear_model(zone: str = "DE-LU"):
     the low-wind convexity the wind-price analysis surfaces is actually capturable.
     """
     _rate_limited()
-    from analytics.fundamental import FUNDAMENTAL_ZONES, compute_nonlinear_model
-
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
 
-    result = _cached_compute(
-        f"nl_model_{zone}", lambda: compute_nonlinear_model(db.query, zone), ttl=3600
-    )
+    result, meta = _frozen("frozen_nonlinear_model", zone)
     if not result:
-        raise HTTPException(status_code=503, detail="Insufficient data for nonlinear model")
+        raise _frozen_unavailable("nonlinear model")
 
     def _regime(d):
         return ModelMetricsByRegime(
@@ -5332,6 +5331,7 @@ def spreads_nonlinear_model(zone: str = "DE-LU"):
         )
 
     return NonlinearModelResponse(
+        built_at=meta["built_at"],
         zone=result["zone"],
         as_of=result.get("as_of"),
         n_oos=result["n_oos"],
@@ -5357,19 +5357,16 @@ def spreads_nonlinear_backtest(zone: str = "DE-LU"):
     where the nonlinear edge should concentrate.
     """
     _rate_limited()
-    from analytics.fundamental import FUNDAMENTAL_ZONES, compute_nonlinear_backtest
-
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
 
-    result = _cached_compute(
-        f"nl_backtest_{zone}", lambda: compute_nonlinear_backtest(db.query, zone), ttl=3600
-    )
+    result, meta = _frozen("frozen_nonlinear_backtest", zone)
     if not result:
-        raise HTTPException(status_code=503, detail="Insufficient data for nonlinear backtest")
+        raise _frozen_unavailable("nonlinear backtest")
 
     return NonlinearBacktestResponse(
+        built_at=meta["built_at"],
         zone=result["zone"],
         as_of=result.get("as_of"),
         n_eval=result["n_eval"],
@@ -5395,19 +5392,16 @@ def spreads_nonlinear_cost_robustness(zone: str = "DE-LU"):
     linear disappears. It hardens the capturable-alpha claim from gross to net of execution.
     """
     _rate_limited()
-    from analytics.fundamental import FUNDAMENTAL_ZONES, compute_nonlinear_cost_robustness
-
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
 
-    result = _cached_compute(
-        f"cost_robust_{zone}", lambda: compute_nonlinear_cost_robustness(db.query, zone), ttl=3600
-    )
+    result, meta = _frozen("frozen_nonlinear_cost_robustness", zone)
     if not result:
-        raise HTTPException(status_code=503, detail="Insufficient data for cost robustness")
+        raise _frozen_unavailable("nonlinear cost robustness")
 
     return CostRobustnessResponse(
+        built_at=meta["built_at"],
         zone=result["zone"],
         as_of=result.get("as_of"),
         n_eval=result["n_eval"],
@@ -5431,15 +5425,13 @@ def spreads_nonlinear_edge_by_zone():
     a positive slope; the fitted line and Pearson correlation say whether it holds.
     """
     _rate_limited()
-    from analytics.fundamental import compute_nonlinear_edge_by_zone
-
-    result = _cached_compute(
-        "edge_by_zone", lambda: compute_nonlinear_edge_by_zone(db.query), ttl=3600
-    )
+    result, meta = _frozen("frozen_nonlinear_edge_by_zone", "")
     if not result:
-        raise HTTPException(status_code=503, detail="Insufficient data for edge-by-zone")
+        raise _frozen_unavailable("nonlinear edge by zone")
 
     return EdgeByZoneResponse(
+        built_at=meta["built_at"],
+        as_of=meta["as_of"],
         cost=result["cost"],
         zones=[EdgeByZoneRow(**z) for z in result["zones"]],
         slope=result["slope"],
@@ -5463,19 +5455,16 @@ def spreads_regime_aware_backtest(zone: str = "DE-LU"):
     regime, and whether conditioning on the regime recovers the drought loss.
     """
     _rate_limited()
-    from analytics.fundamental import FUNDAMENTAL_ZONES, compute_regime_aware_backtest
-
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
 
-    result = _cached_compute(
-        f"regime_aware_{zone}", lambda: compute_regime_aware_backtest(db.query, zone), ttl=3600
-    )
+    result, meta = _frozen("frozen_regime_aware_backtest", zone)
     if not result:
-        raise HTTPException(status_code=503, detail="Insufficient data for regime-aware backtest")
+        raise _frozen_unavailable("regime aware backtest")
 
     return RegimeAwareBacktestResponse(
+        built_at=meta["built_at"],
         zone=result["zone"],
         as_of=result.get("as_of"),
         n_eval=result["n_eval"],
@@ -5506,19 +5495,16 @@ def spreads_enriched_model(zone: str = "DE-LU"):
     so realised nuclear would reintroduce look-ahead.
     """
     _rate_limited()
-    from analytics.fundamental import FUNDAMENTAL_ZONES, compute_enriched_model
-
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
 
-    result = _cached_compute(
-        f"enriched_{zone}", lambda: compute_enriched_model(db.query, zone), ttl=3600
-    )
+    result, meta = _frozen("frozen_enriched_model", zone)
     if not result:
-        raise HTTPException(status_code=503, detail="Insufficient data for enriched model")
+        raise _frozen_unavailable("enriched model")
 
     return EnrichedModelResponse(
+        built_at=meta["built_at"],
         zone=result["zone"],
         as_of=result.get("as_of"),
         n_oos=result["n_oos"],
@@ -5547,21 +5533,16 @@ def spreads_nuclear_wind_interaction(zone: str = "FR"):
     is justified by information criteria (mean ΔAIC < -2 across the walk-forward window).
     """
     _rate_limited()
-    from analytics.fundamental import FUNDAMENTAL_ZONES, compute_nuclear_wind_interaction
-
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
 
-    result = _cached_compute(
-        f"nuclear_wind_{zone}", lambda: compute_nuclear_wind_interaction(db.query, zone), ttl=3600
-    )
+    result, meta = _frozen("frozen_nuclear_wind_interaction", zone)
     if not result:
-        raise HTTPException(
-            status_code=503, detail="Insufficient data for nuclear-wind interaction"
-        )
+        raise _frozen_unavailable("nuclear wind interaction")
 
     return NuclearWindInteractionResponse(
+        built_at=meta["built_at"],
         zone=result["zone"],
         as_of=result.get("as_of"),
         n_oos=result["n_oos"],
@@ -5588,17 +5569,16 @@ def spreads_gbm_model(zone: str = "DE-LU"):
     and a wind partial-dependence curve to read its low-wind behaviour against the hinge.
     """
     _rate_limited()
-    from analytics.fundamental import FUNDAMENTAL_ZONES, compute_gbm_model
-
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
 
-    result = _cached_compute(f"gbm_{zone}", lambda: compute_gbm_model(db.query, zone), ttl=3600)
+    result, meta = _frozen("frozen_gbm_model", zone)
     if not result:
-        raise HTTPException(status_code=503, detail="Insufficient data for GBM model")
+        raise _frozen_unavailable("gbm model")
 
     return GbmModelResponse(
+        built_at=meta["built_at"],
         zone=result["zone"],
         as_of=result.get("as_of"),
         n_oos=result["n_oos"],
@@ -5626,15 +5606,12 @@ def spreads_portfolio_backtest():
     the OOS Sharpe for the arc's multiple testing.
     """
     _rate_limited()
-    from analytics.fundamental import compute_portfolio_backtest
-
-    result = _cached_compute(
-        "portfolio_backtest", lambda: compute_portfolio_backtest(db.query), ttl=3600
-    )
+    result, meta = _frozen("frozen_portfolio_backtest", "")
     if not result:
-        raise HTTPException(status_code=503, detail="Insufficient data for portfolio backtest")
+        raise _frozen_unavailable("portfolio backtest")
 
     return PortfolioBacktestResponse(
+        built_at=meta["built_at"],
         as_of=result.get("as_of"),
         n_days=result["n_days"],
         cost=result["cost"],
@@ -5674,15 +5651,13 @@ def spreads_residual_mean_reversion():
     Hurst exponent - and flags a zone mean-reverting only when all three agree.
     """
     _rate_limited()
-    from analytics.fundamental import compute_residual_mean_reversion
-
-    result = _cached_compute(
-        "residual_mean_reversion", lambda: compute_residual_mean_reversion(db.query), ttl=3600
-    )
+    result, meta = _frozen("frozen_residual_mean_reversion", "")
     if not result or not result.get("zones"):
-        raise HTTPException(status_code=503, detail="Insufficient data for residual diagnostic")
+        raise _frozen_unavailable("residual mean reversion")
 
     return ResidualMeanReversionResponse(
+        built_at=meta["built_at"],
+        as_of=meta["as_of"],
         zones=[ResidualMeanReversionRow(**z) for z in result["zones"]],
         n_zones=result["n_zones"],
         n_mean_reverting=result["n_mean_reverting"],
@@ -5806,33 +5781,9 @@ def market_pulse():
     im = db.query("SELECT today_mean FROM imbalance_latest LIMIT 1")
     rebap_today_mean = _float(im.iloc[0]["today_mean"]) if im is not None and not im.empty else None
 
-    # Fair-value z-score signal for each zone - reuse the signal_snapshot cache (TTL 5min)
-    from analytics.fundamental import FUNDAMENTAL_ZONES, compute_fundamental_model
-
-    def _build_signal_for_pulse():
-        _out = []
-        for _z in FUNDAMENTAL_ZONES:
-            try:
-                _res = compute_fundamental_model(db.query, _z)
-                if not _res:
-                    continue
-                _cur = _res["current"]
-                _out.append(
-                    {
-                        "zone": _z,
-                        "zscore": round(float(_cur["zscore"]), 2)
-                        if _cur.get("zscore") is not None
-                        else None,
-                        "pct_rank_1yr": int(_cur["pct_rank_1yr"])
-                        if _cur.get("pct_rank_1yr") is not None
-                        else None,
-                    }
-                )
-            except Exception:
-                pass
-        return _out
-
-    _sig_raw = _cached_compute("signal_snapshot_pulse", _build_signal_for_pulse, ttl=300)
+    # Fair-value z-score signal for each zone: frozen by the refresh job (empty if unbuilt).
+    _sig_raw, _sig_meta = _frozen("frozen_market_pulse_signal", "")
+    _sig_raw = _sig_raw or []
     signal: list[MarketPulseSignal] = [MarketPulseSignal(**s) for s in _sig_raw]
 
     return MarketPulseResponse(
@@ -5848,6 +5799,7 @@ def market_pulse():
         spreads=spreads,
         rebap_today_mean=rebap_today_mean,
         signal=signal,
+        signal_built_at=_sig_meta.get("built_at"),
     )
 
 
@@ -5861,21 +5813,17 @@ def spreads_holding_period(zone: str = "DE-LU"):
     has decayed toward the OU equilibrium by factor exp(-k*ln2/half_life).
     """
     _rate_limited()
-    from analytics.fundamental import FUNDAMENTAL_ZONES, compute_holding_period_sensitivity
-
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
 
-    result = _cached_compute(
-        f"holding_period_{zone}",
-        lambda: compute_holding_period_sensitivity(db.query, zone),
-        ttl=3600,
-    )
+    result, meta = _frozen("frozen_holding_period", zone)
     if not result:
-        raise HTTPException(status_code=503, detail="Insufficient data for holding period analysis")
+        raise _frozen_unavailable("holding period")
 
     return HoldingPeriodResponse(
+        built_at=meta["built_at"],
+        as_of=meta["as_of"],
         zone=result["zone"],
         cost=result["cost"],
         signal_window=result["signal_window"],
@@ -5908,33 +5856,12 @@ def spreads_signal_posture():
     plants are at critical constraint, flagging asymmetric downside on the fade.
     """
     _rate_limited()
-    from analytics.fundamental import compute_signal_posture
-
-    # Get FR nuclear critical MW from heat risk data
-    nuclear_critical_mw = 0.0
-    heat_df = db.query(
-        "SELECT capacity_critical_mw FROM meta WHERE key = 'heat_risk_critical_mw' LIMIT 1"
-    )
-    if heat_df is None or heat_df.empty:
-        # Fall back to querying the plants table directly
-        nuke_df = db.query("""
-            SELECT SUM(capacity_mw) AS total
-            FROM nuclear_heat_risk_latest
-            WHERE alert_level = 'critical'
-        """)
-        if nuke_df is not None and not nuke_df.empty and nuke_df.iloc[0]["total"] is not None:
-            nuclear_critical_mw = float(nuke_df.iloc[0]["total"])
-    else:
-        nuclear_critical_mw = float(heat_df.iloc[0]["capacity_critical_mw"] or 0.0)
-
-    def _build():
-        return compute_signal_posture(db.query, nuclear_critical_mw)
-
-    result = _cached_compute("signal_posture", _build, ttl=300)
+    result, meta = _frozen("frozen_signal_posture", "")
     if not result or not result.get("zones"):
-        raise HTTPException(status_code=503, detail="Insufficient data for signal posture")
+        raise _frozen_unavailable("signal posture")
 
     return SignalPostureResponse(
+        built_at=meta["built_at"],
         as_of=result.get("as_of"),
         zones=[ZonePostureRow(**z) for z in result["zones"]],
         n_fade=result["n_fade"],
@@ -5957,17 +5884,13 @@ def imbalance_rebap_zscore_correlation():
     mean reBAP per z-score bucket.
     """
     _rate_limited()
-    from analytics.fundamental import compute_rebap_zscore_correlation
-
-    result = _cached_compute(
-        "rebap_zscore_corr",
-        lambda: compute_rebap_zscore_correlation(db.query),
-        ttl=3600,
-    )
+    result, meta = _frozen("frozen_rebap_zscore_correlation", "")
     if not result or result.get("n", 0) < 30:
-        raise HTTPException(status_code=503, detail="Insufficient data for reBAP correlation")
+        raise _frozen_unavailable("rebap zscore correlation")
 
     return RebapZscoreCorrelationResponse(
+        built_at=meta["built_at"],
+        as_of=meta["as_of"],
         n=result["n"],
         pearson_r=result["pearson_r"],
         spearman_r=result["spearman_r"],
@@ -5992,20 +5915,12 @@ def spreads_storage_factor_test(zone: str = "DE-LU"):
     and the baseline enriched residual, and a scatter of the raw relationship.
     """
     _rate_limited()
-    from analytics.fundamental import compute_storage_factor_test
-
-    cache_key = f"storage_factor_{zone}"
-    result = _cached_compute(
-        cache_key,
-        lambda: compute_storage_factor_test(db.query, zone=zone),
-        ttl=3600,
-    )
+    result, meta = _frozen("frozen_storage_factor_test", zone.upper())
     if not result or result.get("n_oos", 0) < 30:
-        raise HTTPException(
-            status_code=503, detail=f"Insufficient data for storage factor test ({zone})"
-        )
+        raise _frozen_unavailable(f"storage factor test ({zone})")
 
     return StorageFactorTestResponse(
+        built_at=meta["built_at"],
         zone=result["zone"],
         as_of=result["as_of"],
         n_oos=result["n_oos"],
@@ -6037,20 +5952,12 @@ def spreads_load_error_factor_test(zone: str = "DE-LU"):
     Returns AIC verdict, coefficient stability, rolling correlation, and scatter.
     """
     _rate_limited()
-    from analytics.fundamental import compute_load_error_factor_test
-
-    cache_key = f"load_error_factor_{zone}"
-    result = _cached_compute(
-        cache_key,
-        lambda: compute_load_error_factor_test(db.query, zone=zone),
-        ttl=3600,
-    )
+    result, meta = _frozen("frozen_load_error_factor_test", zone.upper())
     if not result or result.get("n_oos", 0) < 30:
-        raise HTTPException(
-            status_code=503, detail=f"Insufficient data for load error factor test ({zone})"
-        )
+        raise _frozen_unavailable(f"load error factor test ({zone})")
 
     return LoadErrorFactorTestResponse(
+        built_at=meta["built_at"],
         zone=result["zone"],
         as_of=result["as_of"],
         n_oos=result["n_oos"],
@@ -6084,19 +5991,12 @@ def spreads_zone_signal_correlations():
     pairs ranked by largest full-sample vs current-30d divergence.
     """
     _rate_limited()
-    from analytics.fundamental import compute_zone_signal_correlations
-
-    result = _cached_compute(
-        "zone_signal_correlations",
-        lambda: compute_zone_signal_correlations(db.query),
-        ttl=3600,
-    )
+    result, meta = _frozen("frozen_zone_signal_correlations", "")
     if not result or result.get("n_oos", 0) < 30:
-        raise HTTPException(
-            status_code=503, detail="Insufficient data for zone signal correlations"
-        )
+        raise _frozen_unavailable("zone signal correlations")
 
     return ZoneSignalCorrelationResponse(
+        built_at=meta["built_at"],
         zones=result["zones"],
         n_oos=result["n_oos"],
         as_of=result["as_of"],

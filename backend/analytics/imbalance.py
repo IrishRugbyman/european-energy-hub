@@ -20,8 +20,8 @@ Tables produced for energy_hub.duckdb:
   imbalance_latest         - most recent 15-min snapshot + today's stats
   imbalance_hourly_profile - 90-day avg/p25/p75/neg_pct by hour-of-day (24 rows)
 
-Walk-forward signal (on-demand, from energy_hub.duckdb):
-  compute_rebap_signal(db_query) -> dict
+Walk-forward signal (frozen at build time, stored in frozen_rebap_signal by refresh.py):
+  build_rebap_signal(query_fn) -> dict
     Predicts the *excess* of reBAP above its own 5-day trailing mean, not the level (the
     level is structurally positive 92-99% of every year, so a level-based baseline is not
     informative about anything this model actually forecasts).
@@ -52,11 +52,11 @@ from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
+from da_fair_value.sharpe_payload import sharpe_or_none
+from imbalance.models import tc_ols
 from loaders._base import _query, get_read_conn
 
 from quant_lib.power import time as pt
-
-from .sharpe_payload import sharpe_or_none
 
 
 def build_imbalance_tables() -> dict[str, pd.DataFrame]:
@@ -196,13 +196,15 @@ def build_imbalance_tables() -> dict[str, pd.DataFrame]:
 # Walk-forward reBAP signal
 # ---------------------------------------------------------------------------
 
-_SIGNAL_TRAIN = 252  # in-sample window (trading days)
-_SIGNAL_MIN = 60  # minimum obs before first OOS prediction
-_SIGNAL_COST = 2.0  # EUR/MWh round-trip transaction cost
+# The model lives in power-balancing/imbalance (imbalance.models.tc_ols); these are its
+# constants, re-exported under the names this module has always used.
+_SIGNAL_TRAIN = tc_ols.TRAIN  # in-sample window (trading days)
+_SIGNAL_MIN = tc_ols.MIN_OBS  # minimum obs before first OOS prediction
+_SIGNAL_COST = tc_ols.COST_EUR_MWH  # EUR/MWh round-trip transaction cost
 # Features for the magnitude OLS (predict excess rebap above rolling mean). wind_err_lag1 and
 # solar_err_lag1 were dropped 2026-08-19 (see module docstring) after revalidation on real
 # reBAP showed neither survives; nrv_dev_lag1 replaced them.
-_FEAT_NAMES = ["wind_fc_d", "rebap_dev_lag1", "nrv_dev_lag1"]
+_FEAT_NAMES = list(tc_ols.FEATURES)
 
 
 def _coef_stability(arr: np.ndarray) -> dict:
@@ -247,110 +249,86 @@ def weekday_baseline_signs(
     return out
 
 
-def compute_rebap_signal(db_query: Callable) -> dict:
-    """Walk-forward OLS reBAP excess-above-trend signal.
+def build_rebap_signal(query_fn: Callable) -> dict:
+    """Walk-forward OLS reBAP excess-above-trend signal, as the frozen ``/api/imbalance/signal``.
+
+    Build-time since Wave 3: ``refresh.py`` calls this on the freshly written snapshot and
+    stores the result in ``frozen_rebap_signal``. The model itself is
+    ``imbalance.models.tc_ols`` (frame, features, walk-forward predictions); this function
+    adds the served payload around it: coefficient stability, accuracy against the naive and
+    weekday baselines, Sharpe / drawdown, the equity curve and today's signal.
 
     The reBAP LEVEL is structurally positive 92-99% of every year, so a level-based
-    baseline is not informative about anything this model actually forecasts. This model
-    instead forecasts the *excess* of reBAP above its 5-day trailing mean
-    (rebap_excess = mean_eur - rebap_roll5). Position is +1 when the model predicts
-    above-trend and -1 when below.
+    baseline is not informative about anything this model forecasts. The model forecasts the
+    *excess* of reBAP above its 5-day trailing mean (rebap_excess = mean_eur - rebap_roll5);
+    position is +1 when it predicts above-trend and -1 when below.
 
-    Features (all available at D-1 gate close):
-      wind_fc_d      D DA wind forecast %-of-load (published D-1)
-      rebap_dev_lag1 D-1 deviation of reBAP from its 5-day mean (mean-reversion anchor)
-      nrv_dev_lag1   D-1 deviation of mean NRV-Saldo from ITS 5-day mean (system-imbalance
-                     anchor - added 2026-08-19, see docs/ROADMAP.md Phase 87)
+    Features (all available at D-1 gate close): wind_fc_d (D's DA wind forecast %-of-load),
+    rebap_dev_lag1 (D-1 reBAP vs its 5-day mean), nrv_dev_lag1 (D-1 NRV-Saldo vs ITS 5-day
+    mean, added 2026-08-19, Phase 87).
 
-    P&L is booked on the EXCESS, not the level (2026-08-19 fix - see module docstring):
-    `model` and `naive_excess` are both scored against the excess, so they are directly
-    comparable to accuracy_pct/naive_accuracy_pct, which are also measured on the excess.
-    `structural_long` is reported separately: the always-positive strategy of holding the
-    level unconditionally long. It is a real number (and a large Sharpe, because the level
-    rarely goes negative) but it is not a competing signal - it answers a different question
-    ("is reBAP usually positive") than this model does ("is today's reBAP above its own
-    recent trend"), and must not be displayed as though the two were alternatives.
+    P&L is booked on the EXCESS, not the level: `model` and `naive_excess` are both scored
+    against the excess, so they compare with accuracy_pct/naive_accuracy_pct. `structural_long`
+    (always long the level) is reported separately and is not a competing signal.
+
+    Args:
+        query_fn: ``query_fn(sql, params=None) -> DataFrame`` over energy_hub.duckdb.
+
+    Returns:
+        The payload dict, or ``{}`` when the tables are missing or too short.
     """
-    reb = db_query(
+    reb = query_fn(
         "SELECT price_date::VARCHAR AS price_date, mean_eur, nrv_mean_mw "
         "FROM imbalance_daily ORDER BY price_date"
     )
-    gen = db_query(
+    gen = query_fn(
         "SELECT gen_date::VARCHAR AS gen_date, wind_pct "
         "FROM generation_forecast_daily WHERE zone='DE-LU' ORDER BY gen_date"
     )
     if reb is None or reb.empty or gen is None or gen.empty:
         return {}
 
-    reb["price_date"] = pd.to_datetime(reb["price_date"])
-    gen["gen_date"] = pd.to_datetime(gen["gen_date"])
-
-    df = reb.merge(gen, left_on="price_date", right_on="gen_date", how="inner")
-    df = df.sort_values("price_date").reset_index(drop=True)
-
-    # Feature engineering - all D-1 gate-closure information
-    df["wind_fc_d"] = df["wind_pct"]  # D's own DA forecast (known D-1)
-    roll5 = df["mean_eur"].shift(1).rolling(5, min_periods=3).mean()
-    df["rebap_roll5"] = roll5
-    # D-1 deviation: yesterday's reBAP relative to its 5-day trailing mean
-    df["rebap_dev_lag1"] = df["mean_eur"].shift(1) - roll5.shift(1)
-    # D-1 deviation of NRV-Saldo from ITS OWN 5-day trailing mean, the same transform
-    # applied to the system-imbalance series rather than the price - see docstring.
-    nrv_roll5 = df["nrv_mean_mw"].shift(1).rolling(5, min_periods=3).mean()
-    df["nrv_dev_lag1"] = df["nrv_mean_mw"].shift(1) - nrv_roll5.shift(1)
-    # Target: how much TODAY's reBAP deviates from its 5-day trailing mean
-    df["rebap_excess"] = df["mean_eur"] - roll5
-    # Baseline unconditional positive rate (for display)
-    df["pct_pos"] = (df["mean_eur"] > 0).astype(float)
-
-    df = df.dropna(subset=_FEAT_NAMES + ["rebap_excess", "mean_eur"]).reset_index(drop=True)
+    df = tc_ols.build_frame(reb, gen)
     n = len(df)
     if n < _SIGNAL_MIN + 2:
         return {}
 
+    pred = tc_ols.rebap_signal_predictions(reb, gen, oos_tail=tc_ols.LIVE_OOS_TAIL)
+    if pred.empty:
+        return {}
+
     y_excess = df["rebap_excess"].to_numpy(float)
     y_level = df["mean_eur"].to_numpy(float)
-    X_raw = df[_FEAT_NAMES].to_numpy(float)
-    X = np.column_stack([np.ones(n), X_raw])  # intercept + len(_FEAT_NAMES) features
+    X = np.column_stack([np.ones(n), df[_FEAT_NAMES].to_numpy(float)])
     dates = df["price_date"]
     naive_pos_rate = round(float((y_level > 0).mean() * 100), 1)
 
-    start = max(_SIGNAL_MIN, n - (_SIGNAL_TRAIN + 500))
-    preds_excess, actuals_excess, actuals_level, date_list, coef_rows = [], [], [], [], []
-
-    for t in range(start, n):
-        t0 = max(0, t - _SIGNAL_TRAIN)
-        c, _, _, _ = np.linalg.lstsq(X[t0:t], y_excess[t0:t], rcond=None)
-        preds_excess.append(float(X[t] @ c))
-        actuals_excess.append(float(y_excess[t]))
-        actuals_level.append(float(y_level[t]))
-        date_list.append(dates.iloc[t].strftime("%Y-%m-%d"))
-        coef_rows.append(c[1:])  # drop intercept
-
-    if not preds_excess:
-        return {}
-
-    preds_excess = np.array(preds_excess)
-    actuals_excess = np.array(actuals_excess)
-    actuals_level = np.array(actuals_level)
-    coef_arr = np.array(coef_rows)  # (n_oos, len(_FEAT_NAMES))
+    start = n - len(pred)
+    preds_excess = pred["pred_excess"].to_numpy(float)
+    actuals_excess = pred["actual_excess"].to_numpy(float)
+    actuals_level = y_level[start:]
+    date_list = [d.strftime("%Y-%m-%d") for d in pred["date"]]
+    # Coefficient path of the same walk-forward fits (tc_ols returns predictions only).
+    coef_arr = np.array(
+        [
+            np.linalg.lstsq(
+                X[max(0, t - _SIGNAL_TRAIN) : t],
+                y_excess[max(0, t - _SIGNAL_TRAIN) : t],
+                rcond=None,
+            )[0][1:]
+            for t in range(start, n)
+        ]
+    )
 
     # Position: +1 when the model predicts above-trend, -1 when below.
     position = np.sign(preds_excess)
 
-    # model / naive_excess: both booked on the EXCESS, so both are apples-to-apples with
-    # accuracy_pct/naive_accuracy_pct (also excess-based). naive_excess always predicts a
-    # positive excess - the honest baseline for a model whose whole job is calling the sign
-    # of the excess, unlike "always long the level" which answers a different question.
+    # model / naive_excess: both booked on the EXCESS (apples-to-apples with the accuracy
+    # figures). naive_excess always predicts a positive excess.
     net_pnl = position * actuals_excess - _SIGNAL_COST * np.abs(position)
-    naive_excess_pos = np.ones(len(position))
-    naive_excess_pnl = naive_excess_pos * actuals_excess - _SIGNAL_COST
-
-    # structural_long: always long the LEVEL, unconditionally. Reported separately (see
-    # docstring) - large and mostly a restatement of "reBAP is usually positive", not a
-    # comparator to the excess-timing strategies above.
-    structural_pos = np.ones(len(position))
-    structural_pnl = structural_pos * actuals_level - _SIGNAL_COST
+    naive_excess_pnl = np.ones(len(position)) * actuals_excess - _SIGNAL_COST
+    # structural_long: always long the LEVEL; a restatement of "reBAP is usually positive".
+    structural_pnl = np.ones(len(position)) * actuals_level - _SIGNAL_COST
 
     def sharpe(pnl):
         return sharpe_or_none(pnl, min_obs=0)
@@ -363,22 +341,17 @@ def compute_rebap_signal(db_query: Callable) -> dict:
     cum_naive_excess = np.cumsum(naive_excess_pnl)
     cum_structural = np.cumsum(structural_pnl)
 
-    # Direction accuracy on the EXCESS (above vs below trend) - apples-to-apples
     excess_accuracy = round(
         float(np.mean(np.sign(preds_excess) == np.sign(actuals_excess)) * 100), 1
     )
-    # Naive excess accuracy: always predict positive excess (unconditionally optimistic)
     naive_excess_accuracy = round(float(np.mean(actuals_excess > 0) * 100), 1)
-    # Weekday-only baseline on the same OOS days and window: the comparator the model has to
-    # beat for its features to be adding anything beyond the calendar.
+    # Weekday-only baseline on the same OOS days: what the features must beat.
     weekday_signs = weekday_baseline_signs(
         df["price_date"].dt.dayofweek.to_numpy(), y_excess, start
     )
     weekday_accuracy = round(float(np.mean(weekday_signs == np.sign(actuals_excess)) * 100), 1)
 
-    # Equity curve: model vs naive_excess only, both on the excess basis. structural_long is
-    # a different question (see docstring) and is not plotted alongside them - a shared chart
-    # would visually imply it is a comparator, which is exactly the confusion being fixed.
+    # Equity curve: model vs naive_excess only (structural_long answers a different question).
     step = max(1, len(date_list) // 200)
     equity = [
         {
@@ -397,25 +370,21 @@ def compute_rebap_signal(db_query: Callable) -> dict:
             }
         )
 
-    def _signal_today_dict(t: int, c: np.ndarray) -> dict:
-        pred = float(X[t] @ c)
-        row = df.iloc[t]
-        return {
-            "gen_date": dates.iloc[t].strftime("%Y-%m-%d"),
-            "pred_excess": round(pred, 2),
-            "direction": "above-trend" if pred > 0 else "below-trend",
-            "rebap_roll5": round(float(df.iloc[t]["rebap_roll5"]), 2),
-            "wind_fc_d": round(float(row["wind_fc_d"]), 3),
-            "rebap_dev_lag1": round(float(row["rebap_dev_lag1"]), 2),
-            "nrv_dev_lag1": round(float(row["nrv_dev_lag1"]), 2),
-        }
-
-    # Fit on all available data and predict the final row as today's signal
-    last_idx = start + len(preds_excess) - 1
-    t_sig = min(last_idx + 1, n - 1)
+    # Today's signal: the fit on the trailing window predicting the final row.
+    t_sig = n - 1
     t0_sig = max(0, t_sig - _SIGNAL_TRAIN)
     c_sig, _, _, _ = np.linalg.lstsq(X[t0_sig:t_sig], y_excess[t0_sig:t_sig], rcond=None)
-    signal_today = _signal_today_dict(t_sig, c_sig)
+    pred_today = float(X[t_sig] @ c_sig)
+    row = df.iloc[t_sig]
+    signal_today = {
+        "gen_date": dates.iloc[t_sig].strftime("%Y-%m-%d"),
+        "pred_excess": round(pred_today, 2),
+        "direction": "above-trend" if pred_today > 0 else "below-trend",
+        "rebap_roll5": round(float(row["rebap_roll5"]), 2),
+        "wind_fc_d": round(float(row["wind_fc_d"]), 3),
+        "rebap_dev_lag1": round(float(row["rebap_dev_lag1"]), 2),
+        "nrv_dev_lag1": round(float(row["nrv_dev_lag1"]), 2),
+    }
 
     return {
         "n_oos": int(len(preds_excess)),

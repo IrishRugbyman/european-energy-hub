@@ -21,6 +21,7 @@ import {
 } from 'recharts'
 import { api, type ImbalanceDailyPoint, type ImbalanceRecentPoint, type ImbalanceHourlyPoint, type BatteryHourlyPoint, type ImbalanceMonthlyRow, type RebapSignalResponse, type RebapEquityPoint, type RebapZscoreCorrelationResponse, type RebapZscoreDoseBucket, type RebapZscoreScatterPoint } from '@/lib/api'
 import { StaleBanner } from '@/components/StaleBanner'
+import { FrozenStamp } from '@/components/FrozenStamp'
 
 export const Route = createFileRoute('/imbalance')({
   component: ImbalanceDashboard,
@@ -390,6 +391,7 @@ function ImbalanceSignalSection({ data }: { data: RebapSignalResponse }) {
             forecast, reBAP persistence and system imbalance ({data.n_oos} OOS days,{' '}
             {data.cost_per_mwh} €/MWh round-trip cost)
           </p>
+          <FrozenStamp asOf={data.as_of} builtAt={data.built_at} kind="signal" />
         </div>
         {st && (
           <div className={`text-xs font-medium px-2 py-1 rounded border shrink-0 ${
@@ -566,6 +568,7 @@ function RebapZscoreCorrelationSection({ data }: { data: RebapZscoreCorrelationR
           Cross-market linkage: do DA overpricing episodes predict elevated reBAP?
         </span>
       </div>
+      <FrozenStamp asOf={data.as_of} builtAt={data.built_at} kind="research" />
 
       {/* Headline stats */}
       <div className="flex flex-wrap gap-4 mb-4">

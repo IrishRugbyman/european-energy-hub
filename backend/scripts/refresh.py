@@ -40,6 +40,7 @@ from analytics.battery import build_battery_tables
 from analytics.congestion import build_congestion_tables
 from analytics.divergence import build_divergence_tables
 from analytics.flows import build_flows_tables
+from analytics.frozen import freeze_snapshot
 from analytics.gas import build_facilities_table, build_storage_tables
 from analytics.gas_flows import build_gas_flows_tables
 from analytics.generation import build_generation_tables, compute_forecast_accuracy
@@ -91,7 +92,7 @@ INGEST_FETCHERS = [
     "gb-generation",
     "entsog",
     "rebap-de",
-    # Same table (imbalance_prices_de.nrv_mw), feeds compute_rebap_signal's nrv_dev_lag1
+    # Same table (imbalance_prices_de.nrv_mw), feeds build_rebap_signal's nrv_dev_lag1
     # feature (see docs/ROADMAP.md Phase 87). Must run alongside rebap-de or nrv_mean_mw
     # goes stale while the reBAP columns next to it keep updating.
     "nrv-saldo-de",
@@ -327,6 +328,17 @@ def rebuild(skip_ingest: bool = False) -> None:
         ENERGY_DB_TMP.unlink(missing_ok=True)
         raise
     conn.close()
+
+    # Second pass (Wave 3): freeze the model results the API serves, built from the market
+    # tables just committed, into the same temp file. A model failure is logged and leaves
+    # empty frozen tables with an error marker rather than losing this rebuild.
+    try:
+        frozen_error = freeze_snapshot(ENERGY_DB_TMP)
+    except Exception:  # the marker could not be written: the file is unusable
+        ENERGY_DB_TMP.unlink(missing_ok=True)
+        raise
+    if frozen_error:
+        logger.warning(f"frozen tables empty after build failure: {frozen_error}")
 
     # Atomic swap: replace the live DB with the freshly built temp file.
     # On Linux this is a single rename(2) syscall - fully atomic.

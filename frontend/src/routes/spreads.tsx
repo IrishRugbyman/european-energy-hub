@@ -21,6 +21,7 @@ import {
 } from 'recharts'
 import { api, type SpreadsDailyPoint, type MultiZoneSpreadRow, type ZoneCorrelationRow, type CongestionRow, type FundamentalPoint, type FundamentalCoefficients, type SignalSnapshotRow, type RollingCoefPoint, type WindPriceBin, type WindPriceAnalysisResponse, type BacktestEquityPoint, type NonlinearBacktestEquityPoint, type CostSweepPoint, type EdgeByZoneRow, type RegimeAwareEquityPoint, type RegimeBookStats, type ZonePostureRow, type SignalPostureResponse, type StorageFactorTestResponse, type LoadErrorFactorTestResponse, type ZoneSignalCorrelationResponse, type RegimeConditionalResponse, type GasPowerPassThroughResponse, type PassThroughZone, type PriceVarianceDecompResponse, type PriceVarianceZoneRow, type CongestionPremiumResponse, type CongestionPremiumRow, type ReMeritOrderResponse, type ReMeritOrderZone, type ReMeritOrderBin, type NegPriceAnnualZone, type NegPriceAnnualYear, type ZoneDispersionMonth, type PeakOffpeakPoint, type HydroBalanceCountry, type HydroBalancePoint } from '@/lib/api'
 import { StaleBanner } from '@/components/StaleBanner'
+import { FrozenStamp } from '@/components/FrozenStamp'
 import { cutoffDate, latestNonNull, type DateWindow } from '@/lib/utils'
 
 export const Route = createFileRoute('/spreads')({
@@ -1354,9 +1355,13 @@ function zscoreLabel(z: number): string {
 
 function SignalSnapshotPanel({
   rows,
+  asOf,
+  builtAt,
   onSelectZone,
 }: {
   rows: SignalSnapshotRow[]
+  asOf?: string | null
+  builtAt?: string | null
   onSelectZone: (zone: string) => void
 }) {
   if (!rows.length) return null
@@ -1366,6 +1371,7 @@ function SignalSnapshotPanel({
       <p className="text-xs font-medium text-muted-foreground mb-2">
         Cross-zone signal snapshot - sorted by |z-score| (click to analyse)
       </p>
+      <FrozenStamp asOf={asOf} builtAt={builtAt} kind="signal" />
       <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
         {rows.map((r) => {
           const color = zscoreColor(r.zscore)
@@ -1720,9 +1726,13 @@ function FundamentalModelSection({ window: w }: { window: DateWindow }) {
       {snapshotData?.rows && snapshotData.rows.length > 0 && (
         <SignalSnapshotPanel
           rows={snapshotData.rows}
+          asOf={snapshotData.as_of}
+          builtAt={snapshotData.built_at}
           onSelectZone={(z) => setZone(z as FundZone)}
         />
       )}
+
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="signal" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Computing model...</p>}
 
@@ -1878,6 +1888,8 @@ function NonlinearModelSection() {
         </div>
       </div>
 
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
+
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward comparison...</p>}
 
       {data && (
@@ -2008,6 +2020,8 @@ function GbmModelSection() {
         </div>
       </div>
 
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
+
       {isLoading && <p className="text-muted-foreground text-xs">Refitting walk-forward LightGBM...</p>}
 
       {data && (
@@ -2129,6 +2143,8 @@ function EnrichedModelSection() {
           ))}
         </div>
       </div>
+
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward comparison...</p>}
 
@@ -2268,6 +2284,8 @@ function NuclearWindInteractionSection() {
         </div>
       </div>
 
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
+
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward comparison...</p>}
 
       {data && (
@@ -2404,6 +2422,8 @@ function NonlinearBacktestSection() {
           ))}
         </div>
       </div>
+
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward backtest...</p>}
 
@@ -2597,6 +2617,8 @@ function NonlinearCostRobustnessSection() {
         </div>
       </div>
 
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
+
       {isLoading && <p className="text-muted-foreground text-xs">Sweeping transaction costs...</p>}
 
       {data && (
@@ -2778,6 +2800,8 @@ function NonlinearEdgeByZoneSection() {
           Cross-zone dose-response: Sharpe edge vs wind penetration
         </span>
       </div>
+
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running cross-zone backtest...</p>}
 
@@ -2990,6 +3014,8 @@ function RegimeAwareSection() {
         </div>
       </div>
 
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
+
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward backtest...</p>}
 
       {data && (
@@ -3117,6 +3143,8 @@ function ResidualMeanReversionSection() {
         </span>
       </div>
 
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
+
       {isLoading && <p className="text-muted-foreground text-xs">Testing the residual for mean-reversion...</p>}
 
       {data && (
@@ -3220,6 +3248,8 @@ function HoldingPeriodSection() {
         amortises transaction cost (cost/k per day) but the signal decays toward its OU equilibrium.
         This tests the trade-off across k = 1, 2, 3, 5, 7, 10 days.
       </p>
+
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running holding period sweep...</p>}
 
@@ -3372,6 +3402,8 @@ function SignalPostureSection() {
         )}
       </div>
 
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="signal" />
+
       {isLoading && <p className="text-xs text-muted-foreground">Computing posture...</p>}
 
       {data && (
@@ -3475,6 +3507,8 @@ function PortfolioSection() {
           OOS rolling inverse-vol blend, deflated for multiple testing
         </span>
       </div>
+
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Building cross-zone portfolio...</p>}
 
@@ -3623,6 +3657,8 @@ function BacktestSection({ zone }: { zone: string }) {
         </span>
         <span className="ml-auto text-xs text-muted-foreground font-medium">{zone}</span>
       </div>
+
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-xs text-muted-foreground">Running backtest...</p>}
 
@@ -3804,6 +3840,8 @@ function ZoneSignalCorrelationSection() {
           </span>
         )}
       </div>
+
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Computing zone signal correlations...</p>}
 
@@ -3996,6 +4034,8 @@ function RegimeConditionalPnlSection() {
           </span>
         )}
       </div>
+
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Computing regime-conditional P&L...</p>}
 
@@ -4306,6 +4346,8 @@ function LoadErrorFactorSection() {
         </div>
       </div>
 
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
+
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward factor test...</p>}
 
       {data && (
@@ -4555,6 +4597,8 @@ function StorageFactorSection() {
           ))}
         </div>
       </div>
+
+      <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward factor test...</p>}
 

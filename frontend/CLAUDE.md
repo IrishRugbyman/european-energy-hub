@@ -57,7 +57,7 @@ daily, so nothing here polls):
 |---|---|
 | 15 min (global default in `main.tsx`) | anything unspecified |
 | 15 min explicit | tables the refresh job rewrites: prices, zone panels, meta |
-| 1 h | the backend's TTL-cached model endpoints (`/spreads/*`, correlations, profiles) |
+| 1 h | the backend's frozen model endpoints (`/spreads/*`, correlations, profiles): they change only when the refresh runs |
 | 6 h | monthly rollups that move once a month |
 
 Query keys are `['name', ...params]` and must include every parameter that changes the URL,
@@ -159,3 +159,11 @@ initial chunk.
 `npm run build` runs `tsc -b` first, so a type error fails the build. Fix types, do not `any`
 past them. CI (`.github/workflows/ci.yml`) runs exactly `npm ci && npm run build`; the deploy
 workflow then re-runs it on the VPS, where `dist/` is the nginx root and no reload is needed.
+
+## Frozen model panels
+
+Every `/spreads` signal or research panel and the two /imbalance model panels render
+`<FrozenStamp asOf builtAt kind>` (`components/FrozenStamp.tsx`, wording in
+`lib/frozenStamp.ts`, tested): signal panels read "as of <date>, fitted <date>", research
+panels "frozen research, built <date>, data to <date>". The values are the `as_of` and
+`built_at` fields every frozen response carries; a new model panel must show them.

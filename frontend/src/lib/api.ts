@@ -1158,6 +1158,9 @@ export interface RebapSignalToday {
 }
 
 export interface RebapSignalResponse {
+  as_of?: string | null
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   n_oos: number
   accuracy_pct: number
   naive_accuracy_pct: number
@@ -1165,7 +1168,7 @@ export interface RebapSignalResponse {
   weekday_accuracy_pct: number
   naive_pos_rate_pct: number
   cost_per_mwh: number
-  /** Booked on the reBAP excess above its 5-day trend (see backend compute_rebap_signal). */
+  /** Booked on the reBAP excess above its 5-day trend (see backend build_rebap_signal). */
   model: RebapSignalPerfBlock
   /** Always predicts a positive excess - the apples-to-apples baseline for `model`. */
   naive_excess: RebapSignalPerfBlock
@@ -1777,6 +1780,8 @@ export interface RegimeConditionalZoneRow {
 }
 
 export interface RegimeConditionalResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   as_of: string
   current_regime: string
   current_fss: number
@@ -1932,6 +1937,9 @@ export interface RollingCoefPoint {
 }
 
 export interface FundamentalModelResponse {
+  as_of?: string | null
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zone: string
   coefficients: FundamentalCoefficients
   series: FundamentalPoint[]
@@ -1950,6 +1958,8 @@ export interface SignalSnapshotRow {
 }
 
 export interface SignalSnapshotResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   as_of: string | null
   rows: SignalSnapshotRow[]
 }
@@ -1990,6 +2000,8 @@ export interface WindPriceInterpretation {
 }
 
 export interface WindPriceAnalysisResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zone: string
   as_of: string | null
   bins: WindPriceBin[]
@@ -2024,6 +2036,8 @@ export interface NonlinearScatterPoint {
 }
 
 export interface NonlinearModelResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zone: string
   as_of: string | null
   n_oos: number
@@ -2068,6 +2082,8 @@ export interface LookaheadPremium {
 }
 
 export interface NonlinearBacktestResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zone: string
   as_of: string | null
   n_eval: number
@@ -2099,6 +2115,8 @@ export interface CostRobustnessGross {
 }
 
 export interface CostRobustnessResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zone: string
   as_of: string | null
   n_eval: number
@@ -2122,6 +2140,9 @@ export interface EdgeByZoneRow {
 }
 
 export interface EdgeByZoneResponse {
+  as_of?: string | null
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   cost: number
   zones: EdgeByZoneRow[]
   slope: number | null
@@ -2143,6 +2164,8 @@ export interface EnrichedModelStats {
 }
 
 export interface EnrichedModelResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zone: string
   as_of: string | null
   n_oos: number
@@ -2165,6 +2188,8 @@ export interface EnrichedModelResponse {
 }
 
 export interface NuclearWindInteractionResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zone: string
   as_of: string | null
   n_oos: number
@@ -2231,6 +2256,9 @@ export interface ResidualMeanReversionRow {
 }
 
 export interface ResidualMeanReversionResponse {
+  as_of?: string | null
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zones: ResidualMeanReversionRow[]
   n_zones: number
   n_mean_reverting: number
@@ -2252,6 +2280,8 @@ export interface PortfolioSignificance {
 }
 
 export interface PortfolioBacktestResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   as_of: string | null
   n_days: number
   cost: number
@@ -2278,6 +2308,8 @@ export interface GbmPartialPoint {
 }
 
 export interface GbmModelResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zone: string
   as_of: string | null
   n_oos: number
@@ -2312,6 +2344,8 @@ export interface RegimeAwareEquityPoint {
 }
 
 export interface RegimeAwareBacktestResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zone: string
   as_of: string | null
   n_eval: number
@@ -2351,6 +2385,9 @@ export interface BacktestStats {
 }
 
 export interface FundamentalBacktestResponse {
+  as_of?: string | null
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zone: string
   equity: BacktestEquityPoint[]
   stats: BacktestStats
@@ -2379,6 +2416,9 @@ export interface RebapZscoreDoseBucket {
 }
 
 export interface RebapZscoreCorrelationResponse {
+  as_of?: string | null
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   n: number
   pearson_r: number
   spearman_r: number
@@ -2420,6 +2460,8 @@ export interface StorageFactorScatterPoint {
 }
 
 export interface StorageFactorTestResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zone: string
   as_of: string
   n_oos: number
@@ -2453,6 +2495,8 @@ export interface LoadErrorScatterPoint {
 }
 
 export interface LoadErrorFactorTestResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zone: string
   as_of: string
   n_oos: number
@@ -2493,6 +2537,8 @@ export interface ZoneSignalPair {
 }
 
 export interface ZoneSignalCorrelationResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zones: string[]
   n_oos: number
   as_of: string
@@ -2523,6 +2569,8 @@ export interface ZonePostureRow {
 }
 
 export interface SignalPostureResponse {
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   as_of: string | null
   zones: ZonePostureRow[]
   n_fade: number
@@ -2545,6 +2593,9 @@ export interface HoldingPeriodRow {
 }
 
 export interface HoldingPeriodResponse {
+  as_of?: string | null
+  /** UTC time of the refresh that fitted this frozen result. */
+  built_at?: string | null
   zone: string
   cost: number
   signal_window: number
@@ -2569,6 +2620,8 @@ export interface MarketPulseSignal {
 }
 
 export interface MarketPulseResponse {
+  /** When the frozen fair-value z-score strip was fitted. */
+  signal_built_at?: string | null
   as_of: string
   ttf_eur_mwh: number | null
   ttf_d1: number | null

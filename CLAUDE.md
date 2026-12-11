@@ -11,10 +11,15 @@ backtest for an industrial consumer, under Tools), plus the US cluster (/us-gas,
 route. Sister site to freight.lbzgiu.xyz, same stack and conventions.
 
 Each half has its own CLAUDE.md with the detail that belongs to it - read the one for the side you
-are working on: [`backend/CLAUDE.md`](backend/CLAUDE.md) (build-time vs request-time analytics, the
+are working on: [`backend/CLAUDE.md`](backend/CLAUDE.md) (build-time vs frozen analytics, the
 snapshot swap, the ingest guards, the TTL cache, test fixtures) and
 [`frontend/CLAUDE.md`](frontend/CLAUDE.md) (routing, the `api` object and staleTime tiers, the
 imperative map layer, what has to live in `lib/` to stay testable).
+
+**Models are frozen, not served live (2026-12-11).** The `/spreads` fair-value stack
+(`~/quant/power/da-fair-value`) and the reBAP signal are fitted once per refresh, on the new
+snapshot, into `frozen_*` tables; the API replays them and every such panel shows its `as_of`
+and `built_at`. Changing a model needs a refresh, not only a restart. See backend/CLAUDE.md.
 
 **Data source: PostgreSQL `market_data`, NOT commo.duckdb.** Following the repo-wide
 DuckDB -> PostgreSQL migration (2026-06-13), `refresh.py` and the `analytics/` modules read
@@ -29,7 +34,7 @@ is still DuckDB - it is precomputed by `refresh.py` and served read-only by the 
 |---|---|
 | `backend/app/main.py` | FastAPI :8004, all endpoints |
 | `backend/scripts/refresh.py` | Rebuilds energy_hub.duckdb from the `market_data` PostgreSQL DB |
-| `backend/analytics/` | gas.py, power.py, spreads.py, flows.py, generation.py |
+| `backend/analytics/` | gas.py, power.py, spreads.py, flows.py, generation.py, frozen.py (model freeze pass) |
 | `backend/data/energy_hub.duckdb` | Precomputed read-only DB served by API |
 | `frontend/src/routes/` | gas.tsx, power.tsx (the unified map), generation.tsx, spreads.tsx, prices.tsx, imbalance.tsx, us-*.tsx; map.tsx redirects to /power |
 | `frontend/src/components/map/` | EuroMap.tsx (unified choropleth, MapMetric), UnifiedZonePanel.tsx |
@@ -68,7 +73,7 @@ FastAPI + DuckDB + uv venv. Nginx + certbot TLS. Cloudflare proxy.
   `market-data/fetchers/smard_imbalance.py`. Quality-assured reBAP lags ~2 weeks, so /imbalance
   backtests but cannot drive a live *price* signal; the page states the lag explicitly (Phase 87).
   The same API's NRV-Saldo (fetcher `nrv-saldo-de`, near-real-time operational variant) feeds the
-  `nrv_dev_lag1` feature in `compute_rebap_signal`'s reBAP trend-deviation signal (Phase 86).
+  `nrv_dev_lag1` feature in `build_rebap_signal`'s reBAP trend-deviation signal (Phase 86).
 - EDF SEI (opendata.edf.fr) - Corsica (FR-COR) generation mix + subsea cable imports. See below.
 - TTF front-month: ICE via DB.nomics
 - EUA: EEX primary-auction clearing prices for the level, applied to the daily moves of the
