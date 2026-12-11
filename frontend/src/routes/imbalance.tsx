@@ -474,6 +474,15 @@ function ImbalanceSignalSection({ data }: { data: RebapSignalResponse }) {
         from zero at 95%.
       </div>
 
+      {/* Issuability: measured by the forecast desk 2026-12-11 (forecast-desk/src/forecast_desk/rebap.py). */}
+      <div className="text-[11px] text-muted-foreground bg-muted/20 border border-border/60 rounded px-3 py-2">
+        This backtest cannot be traded as shown. Its D-1 inputs are not known at D-1: quality-assured
+        reBAP is published 10-14 days after the day, and a complete NRV day about 9 hours after it
+        ends. Rebuilt on what is known at a 09:35 issue (reBAP of D-17, NRV of D-3), the same model
+        scores 58.3% against 63.1% for the weekday lookup (Brier 0.238 vs 0.229, 1,608 days), with a
+        positive but smaller net P&amp;L (Sharpe 3.05, weak in 2023-24).
+      </div>
+
       {/* structural_long is a different question ("is reBAP usually positive") from the
           excess-timing stats above and is deliberately not in that grid or the equity chart -
           mixing them reads as a comparison neither number is meant to support. */}

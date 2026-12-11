@@ -16,7 +16,7 @@ Daily-refreshing data from AGSI+, ENTSO-E, ENTSOG, and Netztransparenz across fi
 | `/map` | Day-ahead power prices and generation by ENTSO-E bidding zone (27 zones). Six metric modes: Price, Range, Negative-hours, 2yr-rank, Renewable%, Dominant fuel. Interconnection flows toggle. Zone panel: 48h price chart, fuel breakdown, daily generation + RE% trend, daily price range. |
 | `/spreads` | Clean spark/dark/fuel-switching spread analytics with the full signal-research arc below |
 | `/prices` | TTF, EUA, API2 coal, Henry Hub - time series, seasonality decomposition, cross-commodity correlation matrix |
-| `/imbalance` | German reBAP imbalance prices (Netztransparenz) with a walk-forward forecast-error signal (65.6% directional accuracy, Sharpe 4.38 OOS) |
+| `/imbalance` | German reBAP imbalance prices (Netztransparenz) with a walk-forward forecast-error signal (65.6% directional accuracy, Sharpe 4.38 OOS, on D-1 inputs that are not yet published at D-1; on issuable inputs 58.3%, below the 63.1% weekday lookup) |
 
 US dashboards at `/us-gas`, `/us-power`, `/us-plants` cover EIA storage regions, generation mix by ISO, and 624 natural gas power plants on a Leaflet map.
 
@@ -64,6 +64,8 @@ Phase 57 tested whether a nuclear × wind interaction term belongs in the enrich
 ### reBAP signal (/imbalance)
 
 Walk-forward OLS predicting whether next-day German reBAP will be above or below its 5-day trailing mean. Features at D-1 gate closure: wind forecast error, solar forecast error, DA wind forecast as % of load, prior-day reBAP deviation from trend. Model accuracy on the excess-above-trend target: **65.6%** vs 49.2% naive (n = 662). OOS Sharpe **4.38** net of 2 EUR/MWh round-trip cost. All four coefficients are stable (CV < 1) with economically correct signs.
+
+**Not issuable as backtested.** The D-1 reBAP and NRV inputs are published 10-14 days and about 9 hours after the day, so they are not known at D-1. On inputs known at a 09:35 issue (reBAP D-17, NRV D-3) the forecast desk measures 58.3% accuracy against 63.1% for a weekday lookup (Brier 0.2375 vs 0.2291, 1,608 days), net Sharpe 3.05 (2026-12-11).
 
 The naive always-long baseline earns Sharpe 27 - this is structural, not skill, because reBAP is positive 98.1% of OOS days. Target framing (excess above trend, not raw level) is the methodological point: always verify the naive before reporting directional accuracy on a skewed target.
 
