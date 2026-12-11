@@ -438,7 +438,6 @@ function RecentDays({ days, total, loading }: { days: { ledger_id: number; model
 // ---------------------------------------------------------------- methods
 
 function Methods({ s }: { s: TrackRecordSummary }) {
-  const publish = s.backtest_assumptions['forecast_publish_assumed']
   return (
     <Card>
       <CardHeader>
@@ -464,11 +463,12 @@ function Methods({ s }: { s: TrackRecordSummary }) {
           daily CRPS difference, run only on days both models logged and not before {s.min_paired_days} such days.
         </p>
         <p>
-          <span className="text-foreground">The D+1 forecast model is conditional.</span> The{' '}
-          {modelLabel('fund_d1fc')} model uses the delivery day's ENTSO-E load, wind and solar
-          forecasts exactly as first seen at issue, and is skipped on days when they are not yet
-          published. Their real publication time is still being measured; the backtest assumes
-          {publish ? ` ${publish}` : ' a fixed time'} and its result stands or falls with that assumption.
+          <span className="text-foreground">What is known before the auction.</span> ENTSO-E's
+          forecasts for the delivery day are first seen at about 10:30 Berlin for load and 18:30 for
+          wind and solar (measured from 2026-12-11), so the {modelLabel('fund_d1fc')} model is a
+          backtest-only upper bound and is never issued. The {modelLabel('fund_wx')} model replaces it:
+          its wind and solar come from weather forecasts whose model run was already published at the
+          10:50 issue, and its load is ENTSO-E's as first seen.
         </p>
         <p>
           <span className="text-foreground">Backtest.</span> A reconstruction on past data with the

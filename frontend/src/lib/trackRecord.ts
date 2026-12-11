@@ -22,13 +22,25 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
     label: 'Fundamental (causal)',
     desc: 'Ridge on the price minus the gas marginal cost, lagged spreads, fuel levels and calendar: only inputs known at issue.',
   },
+  fund_wx: {
+    label: 'Fundamental + weather',
+    desc: "Issued 10:50 Berlin, before the 12:00 auction: the causal model plus German wind and solar output derived from ECMWF weather forecasts already published at issue, and the delivery day's ENTSO-E load forecast as first seen (published about 10:30).",
+  },
+  fund_wx_noload: {
+    label: 'Fundamental + weather, no load',
+    desc: 'The weather model without the ENTSO-E load forecast: what can be issued on a day the load forecast is late.',
+  },
   fund_d1fc: {
     label: 'Fundamental + D+1 forecasts',
-    desc: "Adds the delivery day's ENTSO-E load, wind and solar forecasts as first seen at issue. Conditional: skipped when they are not yet published.",
+    desc: "Backtest only, NOT issuable: adds the delivery day's ENTSO-E load, wind and solar forecasts, but wind and solar are first published about 18:30, after the 12:00 auction. Kept as an upper bound.",
   },
   fund_causal_cal: {
     label: 'Fundamental (causal), calibrated (backtest only)',
     desc: 'The causal model with its quantile levels remapped to the coverage it achieved on its own past out-of-sample forecasts (trailing 365 days, at least 90). Backtest only: not yet issued live.',
+  },
+  fund_wx_cal: {
+    label: 'Fundamental + weather, calibrated (backtest only)',
+    desc: 'The weather model with the same calibration. Backtest only: not yet issued live.',
   },
   fund_d1fc_cal: {
     label: 'Fundamental + D+1 forecasts, calibrated (backtest only)',
@@ -43,8 +55,11 @@ export const MODEL_COLORS: Record<string, string> = {
   naive_d1: 'hsl(215 15% 65%)',
   snaive_d7: 'hsl(38 92% 60%)',
   fund_causal: 'hsl(200 80% 60%)',
+  fund_wx: 'hsl(280 65% 65%)',
+  fund_wx_noload: 'hsl(320 60% 65%)',
   fund_d1fc: 'hsl(142 70% 55%)',
   fund_causal_cal: 'hsl(200 80% 75%)',
+  fund_wx_cal: 'hsl(280 65% 78%)',
   fund_d1fc_cal: 'hsl(142 70% 72%)',
 }
 
