@@ -1,5 +1,18 @@
 # Energy Hub Changelog
 
+## 2026-12-11 - daily peak is the exchange Peak product (quant-lib `peak_mask`)
+
+`power_daily.peak_eur` averaged local 08:00-20:00 on every day, weekends included, which is no
+traded product. It now uses `quant_lib.features.power_sessions.peak_mask`: Mon-Fri 08:00-20:00
+local for SDAC zones (holidays stay peak, EEX convention), 07:00-19:00 London on English working
+days for GB. Weekends have no peak (NULL) and their off-peak is all 24 hours. Two-year means,
+previously -> now (peak / off-peak, days with a peak): DE-LU 101.41 / 116.79 (761) -> 114.60 /
+111.67 (545); FR 76.50 / 92.11 (766) -> 86.51 / 87.68 (548); GB 116.32 / 113.47 (765) -> 125.67 /
+111.84 (531). Weekend middays, cheap on solar, had dragged the old peak below off-peak.
+`/api/spreads/peak-offpeak-trend` is now weekdays only: DE-LU 2026-12 spread 106.90 -> 132.80,
+2026-10 4.34 -> 9.42; FR 2026-10 -3.47 -> 2.12. Tests: a Saturday has no peak; an English bank
+holiday is off-peak for GB and peak for DE-LU (both fail on the old code).
+
 ## 2026-12-11 - gas factor against TTF is GCV-matched (quant-lib preset)
 
 `PRESET_MARKET_DATA` gas factor 0.178 -> 0.181764 t/MWh_th (TTF is a gross quote; see

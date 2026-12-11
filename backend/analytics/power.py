@@ -7,10 +7,12 @@ Peak hours: 08-19 local time (standard European market convention, hour-beginnin
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 from loaders._base import _query, get_read_conn
 
 from analytics.gb import cap_at_day, load_price_rows
+from quant_lib.features.power_sessions import peak_mask
 from quant_lib.power import time as pt
 
 DELIVERY_TZ = pt.DEFAULT_TZ  # Europe/Berlin, the SDAC delivery day (FP-D6)
@@ -98,9 +100,12 @@ def build_power_tables() -> dict[str, pd.DataFrame]:
 def _build_daily(df: pd.DataFrame) -> pd.DataFrame:
     """Aggregate hourly prices to daily base/peak/offpeak per zone.
 
-    Peak = local hours 08-19 inclusive (hour-beginning convention: 08:00-19:00,
-    i.e. the 12 hours from start-of-hour-8 through end-of-hour-18).
-    Offpeak = remaining 12 hours.
+    Peak is the exchange Peak product, ``quant_lib.features.power_sessions.peak_mask``:
+    Monday to Friday 08:00-20:00 local for every SDAC zone (public holidays stay peak, the
+    EEX convention), and 07:00-19:00 London on English working days for GB. Off-peak is every
+    other hour, so a Saturday or Sunday has no peak price (NULL) and its off-peak is all 24
+    hours. Until 2026-12-11 peak was 08:00-20:00 on every day, weekends included, which is not
+    a traded product and mixed weekend hours into the peak average.
 
     Uses fully vectorized groupby aggregations (no apply) for scale.
     """
@@ -110,7 +115,9 @@ def _build_daily(df: pd.DataFrame) -> pd.DataFrame:
     # 1-2 delivery hours of each day in the previous day and shifted the peak window.
     df["price_date"] = pt.local_day(pd.DatetimeIndex(df["ts"]), DELIVERY_TZ).dt.date.to_numpy()
     df["hour"] = pt.to_local(pd.DatetimeIndex(df["ts"]), DELIVERY_TZ).hour.to_numpy()
-    df["is_peak"] = df["hour"].between(8, 19)
+    ts = pd.DatetimeIndex(df["ts"])
+    gb = (df["zone"] == "GB").to_numpy()
+    df["is_peak"] = np.where(gb, peak_mask(ts, "GB"), peak_mask(ts, "DE"))
 
     cutoff = pd.Timestamp.now().normalize() - pd.Timedelta(days=2 * 365 + 35)
     df = df[df["ts"] >= cutoff]

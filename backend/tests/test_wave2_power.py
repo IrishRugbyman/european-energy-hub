@@ -84,6 +84,30 @@ def test_power_daily_cuts_at_local_midnight_and_peak_is_local():
     assert out["peak_eur"].iloc[0] == pytest.approx(13.5)
 
 
+def test_power_daily_weekend_has_no_peak_and_offpeak_is_all_hours():
+    # Saturday 2026-06-06 local: EEX Peak is Mon-Fri only, so no peak price that day.
+    ts = pd.date_range("2026-06-05 22:00", periods=24, freq="h")
+    raw = pd.DataFrame({"zone": "DE-LU", "ts": ts, "price_eur_mwh": np.arange(24, dtype=float)})
+    out = pw._build_daily(raw)
+    assert list(out["price_date"]) == [dt.date(2026, 6, 6)]
+    assert pd.isna(out["peak_eur"].iloc[0])
+    assert out["offpeak_eur"].iloc[0] == pytest.approx(11.5)  # mean of 0..23
+
+
+def test_power_daily_gb_bank_holiday_is_offpeak_but_stays_peak_for_de():
+    # Monday 2026-08-31 is the English summer bank holiday, not a German holiday. London
+    # 07:00-19:00 always equals Berlin 08:00-20:00, so the holiday is the only difference.
+    ts = pd.date_range("2026-08-30 22:00", periods=24, freq="h")
+    price = np.arange(24, dtype=float)
+    raw = pd.concat(
+        [pd.DataFrame({"zone": z, "ts": ts, "price_eur_mwh": price}) for z in ("GB", "DE-LU")]
+    )
+    out = pw._build_daily(raw).set_index("zone")
+    assert pd.isna(out.loc["GB", "peak_eur"])
+    assert out.loc["GB", "offpeak_eur"] == pytest.approx(11.5)
+    assert out.loc["DE-LU", "peak_eur"] == pytest.approx(13.5)
+
+
 def test_market_data_preset_reproduces_the_hand_written_spreads():
     gas, coal = sp.PRESET_MARKET_DATA["gas_ccgt"], sp.PRESET_MARKET_DATA["hard_coal"]
     power, ttf, coal_mwh, eua = 95.0, 36.0, 12.0, 70.0

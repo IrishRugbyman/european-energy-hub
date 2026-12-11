@@ -2824,8 +2824,9 @@ def spreads_zone_dispersion():
 def spreads_peak_offpeak_trend():
     """Monthly peak vs off-peak DA price spread per zone: the EU duck curve.
 
-    peak = 08:00-20:00 daily average; offpeak = 20:00-08:00 daily average,
-    per ENTSO-E convention stored in power_daily. A negative spread (peak < offpeak)
+    peak = the exchange Peak product (Mon-Fri 08:00-20:00 local), offpeak = the other hours
+    of those same weekdays, as stored in power_daily; weekends have no peak and drop out. A
+    negative spread (peak < offpeak)
     indicates solar inversion: midday is cheaper than overnight.
     Zones: DE-LU, FR, NL, IT-NORD.
     """
