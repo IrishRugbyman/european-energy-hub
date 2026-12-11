@@ -1,5 +1,17 @@
 # Energy Hub Changelog
 
+## 2026-12-11 - gas factor against TTF is GCV-matched (quant-lib preset)
+
+`PRESET_MARKET_DATA` gas factor 0.178 -> 0.181764 t/MWh_th (TTF is a gross quote; see
+`quant-lib/docs/CHANGELOG.md`). Rebuilt on a scratch copy of `energy_hub.duckdb` (spreads tables
++ the frozen pass), previously -> now: DE-LU last CSS (2026-12-11) -10.17 -> -10.74, FSS -52.36
+-> -52.92, mean CSS 2025+ -13.585 -> -14.117. Of the 23 frozen tables 22 are identical to 1e-9
+(da-fair-value portfolio OOS Sharpe 3.782 and DE-LU 1.288, signal snapshot, reBAP signal): the
+fair-value stack does not use CSS. `frozen_regime_conditional_pnl` moves (current FSS, portfolio
+coal Sharpe 3.90 -> 3.89, transition 2.56 -> 2.81, n 60 -> 55 as 5 days re-label). Test
+fixtures (`conftest.py`, `test_wave2_power.py`) use the new factor. The live DB and API still
+serve the previous values until the next `refresh.py` run.
+
 ## Archives
 
 - [2026-Q2](changelog/2026-Q2.md) - 108 entries, 2026-06-12 to 2026-06-28

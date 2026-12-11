@@ -3484,7 +3484,7 @@ def prices_fuel_switching_eua():
     from quant_lib.power.spreads import PRESET_MARKET_DATA
 
     gas, coal = PRESET_MARKET_DATA["gas_ccgt"], PRESET_MARKET_DATA["hard_coal"]
-    # Same algebra as the docstring, constants from the preset (0.49, 0.36, 0.96 - 0.364).
+    # Same algebra as the docstring, constants from the preset (0.49, 0.36, 0.96 - 0.3709).
     switch = (
         f"(ttf / {gas.efficiency!r} - coal_eur_mwh / {coal.efficiency!r}) "
         f"/ {coal.ef_t_per_mwh_e - gas.ef_t_per_mwh_e!r}"

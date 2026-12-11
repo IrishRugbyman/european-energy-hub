@@ -84,16 +84,18 @@ def test_power_daily_cuts_at_local_midnight_and_peak_is_local():
     assert out["peak_eur"].iloc[0] == pytest.approx(13.5)
 
 
-def test_market_data_preset_reproduces_the_old_hard_coded_spreads():
+def test_market_data_preset_reproduces_the_hand_written_spreads():
     gas, coal = sp.PRESET_MARKET_DATA["gas_ccgt"], sp.PRESET_MARKET_DATA["hard_coal"]
     power, ttf, coal_mwh, eua = 95.0, 36.0, 12.0, 70.0
     assert sp.clean_spark(power, ttf, eua, gas) == pytest.approx(
-        power - ttf / 0.49 - eua * 0.364, rel=1e-12
+        power - ttf / 0.49 - eua * 0.181764 / 0.49, rel=1e-12
     )
     assert sp.clean_dark(power, coal_mwh, eua, coal) == pytest.approx(
         power - coal_mwh / 0.36 - eua * 0.96, rel=1e-12
     )
-    assert coal.ef_t_per_mwh_e - gas.ef_t_per_mwh_e == pytest.approx(0.596, rel=1e-12)
+    assert coal.ef_t_per_mwh_e - gas.ef_t_per_mwh_e == pytest.approx(
+        0.96 - 0.181764 / 0.49, rel=1e-12
+    )
 
 
 def test_oracle_dispatch_respects_the_cycle_cap_on_a_volatile_day():

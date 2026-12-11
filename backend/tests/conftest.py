@@ -222,7 +222,7 @@ def _seed_db(path: str) -> None:
         ttf = 35.0 + (i % 365 - 182) * 0.05
         eua = 65.0
         coal_eur_mwh = 12.0
-        css = round(power - ttf / 0.49 - eua * 0.364, 4)
+        css = round(power - ttf / 0.49 - eua * 0.181764 / 0.49, 4)
         cds = round(power - coal_eur_mwh / 0.36 - eua * 0.96, 4)
         fss = round(css - cds, 4)
         regime = "gas" if fss > 0 else "coal"
@@ -810,7 +810,7 @@ def _seed_db(path: str) -> None:
             ttf = round(35.0 + (i % 365 - 182) * 0.05, 2)
             eua = 65.0
             coal_eur_mwh = 12.0
-            css = round(power - ttf / 0.49 - eua * 0.364, 4)
+            css = round(power - ttf / 0.49 - eua * 0.181764 / 0.49, 4)
             cds = round(power - coal_eur_mwh / 0.36 - eua * 0.96, 4)
             fss = round(css - cds, 4)
             regime = "gas" if fss > 0 else "coal"
