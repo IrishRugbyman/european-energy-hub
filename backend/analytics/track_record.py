@@ -38,8 +38,17 @@ from loguru import logger
 PROJECT = "forecast-desk"
 TARGET = "da_price"
 SUBJECT = "DE-LU"
-#: Display order; the comparison baseline comes first.
-MODELS: tuple[str, ...] = ("naive_d1", "snaive_d7", "fund_causal", "fund_d1fc")
+#: Display order; the comparison baseline comes first. The ``*_cal`` models (forecast-desk v1.1,
+#: PIT-calibrated quantiles) exist in ``forecast_backtest`` only: they are not issued live yet, so
+#: they show in the backtest table and in no live row until the desk logs them.
+MODELS: tuple[str, ...] = (
+    "naive_d1",
+    "snaive_d7",
+    "fund_causal",
+    "fund_d1fc",
+    "fund_causal_cal",
+    "fund_d1fc_cal",
+)
 BASELINE = "naive_d1"
 #: Paired days needed before a DM test is shown (below it the page says "n too small").
 MIN_PAIRED_DAYS = 20

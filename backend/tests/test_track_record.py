@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pandas as pd
 import pytest
-from analytics.track_record import BASELINE, MIN_PAIRED_DAYS, build_tables, empty_tables
+from analytics.track_record import BASELINE, MIN_PAIRED_DAYS, MODELS, build_tables, empty_tables
 
 from tests.track_record_fixture import (
     OFFSETS,
@@ -109,6 +109,27 @@ def test_empty_ledger_gives_empty_live_tables_but_keeps_the_backtest():
     assert not t["track_record_backtest"].empty
     assert set(empty_tables()) == set(t)
     assert all(v.empty for v in empty_tables().values())
+
+
+def test_calibrated_models_appear_in_the_backtest_only_never_as_live_rows():
+    """forecast-desk v1.1: `*_cal` rows are stored in forecast_backtest, not yet in the ledger."""
+    bt = backtest_frame()
+    cal = bt[bt.model == "fund_causal"].copy()
+    cal["model"] = "fund_causal_cal"
+    cal["ledger_id"] = cal["ledger_id"] + 100_000
+    scored, pending = ledger_frames()
+    t = build_tables(scored, pending, pd.concat([bt, cal], ignore_index=True))
+    allr = t["track_record_backtest"].query("scope == 'all'").set_index("model")
+    assert "fund_causal_cal" in allr.index
+    assert allr.loc["fund_causal_cal", "n_days"] == 20
+    assert (
+        allr.loc["fund_causal_cal", "paired_n"] == 20
+    )  # paired against naive_d1 like the raw model
+    assert allr.loc["fund_causal_cal", "bias"] == pytest.approx(allr.loc["fund_causal", "bias"])
+    assert "fund_causal_cal" not in set(t["track_record_live"]["model"])
+    assert "fund_d1fc_cal" not in set(t["track_record_backtest"]["model"])  # absent stays absent
+    order = list(MODELS)
+    assert order.index("fund_causal_cal") > order.index("fund_d1fc")
 
 
 def test_pending_only_ledger_has_rows_but_no_scores():

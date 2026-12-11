@@ -26,6 +26,14 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
     label: 'Fundamental + D+1 forecasts',
     desc: "Adds the delivery day's ENTSO-E load, wind and solar forecasts as first seen at issue. Conditional: skipped when they are not yet published.",
   },
+  fund_causal_cal: {
+    label: 'Fundamental (causal), calibrated (backtest only)',
+    desc: 'The causal model with its quantile levels remapped to the coverage it achieved on its own past out-of-sample forecasts (trailing 365 days, at least 90). Backtest only: not yet issued live.',
+  },
+  fund_d1fc_cal: {
+    label: 'Fundamental + D+1 forecasts, calibrated (backtest only)',
+    desc: 'The D+1-forecast model with the same calibration. Backtest only: not yet issued live.',
+  },
 }
 
 export const modelLabel = (m: string): string => MODEL_INFO[m]?.label ?? m
@@ -36,6 +44,8 @@ export const MODEL_COLORS: Record<string, string> = {
   snaive_d7: 'hsl(38 92% 60%)',
   fund_causal: 'hsl(200 80% 60%)',
   fund_d1fc: 'hsl(142 70% 55%)',
+  fund_causal_cal: 'hsl(200 80% 75%)',
+  fund_d1fc_cal: 'hsl(142 70% 72%)',
 }
 
 /** Rows in the order of `order` (the backend's model list); unknown models go last, by name. */

@@ -9,7 +9,10 @@ import {
   fmtP,
   liveLabel,
   localHour,
+  MODEL_COLORS,
+  MODEL_INFO,
   metricRows,
+  modelLabel,
   orderByModels,
   pairedText,
 } from './trackRecord'
@@ -169,5 +172,28 @@ describe('fmtCov', () => {
     const { fmtCov } = await import('./trackRecord')
     expect(fmtCov(0.8182)).toBe('82%')
     expect(fmtCov(null)).toBe('--')
+  })
+})
+
+describe('calibrated models (forecast-desk v1.1)', () => {
+  const cal = ['fund_causal_cal', 'fund_d1fc_cal']
+
+  it('are labelled calibrated and backtest only, so a reader cannot take them for live models', () => {
+    for (const m of cal) {
+      expect(modelLabel(m)).toMatch(/calibrated \(backtest only\)/)
+      expect(MODEL_INFO[m].desc).toMatch(/not yet issued live/)
+    }
+  })
+
+  it('have their own colour, distinct from the raw base model', () => {
+    expect(MODEL_COLORS.fund_causal_cal).toBeDefined()
+    expect(MODEL_COLORS.fund_causal_cal).not.toBe(MODEL_COLORS.fund_causal)
+    expect(MODEL_COLORS.fund_d1fc_cal).not.toBe(MODEL_COLORS.fund_d1fc)
+  })
+
+  it('sort after the raw models when the backend order says so', () => {
+    const order = ['naive_d1', 'snaive_d7', 'fund_causal', 'fund_d1fc', ...cal]
+    const rows = [...cal, 'fund_d1fc', 'naive_d1'].map((model) => ({ model }))
+    expect(orderByModels(rows, order).map((r) => r.model)).toEqual(['naive_d1', 'fund_d1fc', ...cal])
   })
 })
