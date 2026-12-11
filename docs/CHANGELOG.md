@@ -4,6 +4,26 @@
 
 - [2026-Q2](changelog/2026-Q2.md) - 108 entries, 2026-06-12 to 2026-06-28
 
+## 2026-12-11 - /track-record: the forecast desk's live record
+
+New page `/track-record` (Tools) and `/api/track-record/{summary,days,latest}`. Not live until
+`refresh.py` has run once with the new code and the API is restarted (deploy order below).
+
+- **Build.** `analytics/track_record.py` reads `forecast_ledger` (project `forecast-desk`, via
+  `load_scored` / `pending`) and the latest `forecast_backtest` run (`load_backtest`) and writes
+  `track_record_ledger` (every ledger row with status, JSON quantiles, derived scores),
+  `track_record_live` (per model: days scored, CRPS, pinball, MAE, bias, coverage, and the
+  Diebold-Mariano comparison with `naive_d1` from 20 paired days), `track_record_daily` (per-day
+  CRPS difference for the cumulative chart) and `track_record_backtest` (overall and per year,
+  with run id and code hash). Scores are derived from `(prediction, outcome)`, never read from
+  the ledger. A failed build leaves empty tables and `meta.track_record_build_error`.
+- **Check.** On the real data the backtest rows reproduce the desk's own `results/backtest_summary.csv`
+  for `fund_d1fc` (CRPS 13.88, pinball 6.68, DM -22.4). The live ledger holds no desk row today
+  (`select ... from forecast_ledger where project='forecast-desk'` is empty), so the page opens in
+  its empty state: backtest reference table and methods, live columns "--".
+- **Tests.** `tests/test_track_record.py` (18, seeded fixture + empty state + unknown model),
+  `src/lib/trackRecord.test.ts` (16).
+
 ## 2026-12-11 - Wave 3: dated frozen outputs instead of per-request refits
 
 The `/spreads` fair-value stack and the reBAP signal no longer fit on request. The refresh

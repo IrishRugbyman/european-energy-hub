@@ -16,6 +16,12 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 import pandas as pd
+from analytics.track_record import BASELINE as TR_BASELINE
+from analytics.track_record import MIN_PAIRED_DAYS as TR_MIN_PAIRED_DAYS
+from analytics.track_record import MODELS as TR_MODELS
+from analytics.track_record import PROJECT as TR_PROJECT
+from analytics.track_record import SUBJECT as TR_SUBJECT
+from analytics.track_record import TARGET as TR_TARGET
 from da_fair_value.fundamental import FUNDAMENTAL_ZONES
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -265,6 +271,15 @@ from .schemas import (
     StorageTtfFundamentalResponse,
     StorageTtfRollingCorrPoint,
     StorageTtfScatterPoint,
+    TrackRecordBacktest,
+    TrackRecordDay,
+    TrackRecordDays,
+    TrackRecordFanHour,
+    TrackRecordLatest,
+    TrackRecordLatestModel,
+    TrackRecordLive,
+    TrackRecordPairedPoint,
+    TrackRecordSummary,
     TtfCurvePoint,
     TtfCurveResponse,
     TtfCurveSnapshotRow,
@@ -2073,6 +2088,188 @@ def prices_curve():
         for r in df.itertuples()
     ]
     return TtfCurveResponse(as_of=as_of, rows=rows)
+
+
+# ---- /api/track-record: the forecast desk's live record (built by analytics/track_record.py) ----
+
+TR_FAN_LEVELS = {"p10": 0.1, "p25": 0.25, "p50": 0.5, "p75": 0.75, "p90": 0.9}
+
+
+def _tr_str(v) -> str | None:
+    if v is None or (not isinstance(v, str) and pd.isna(v)):
+        return None
+    return str(pd.Timestamp(v).date()) if hasattr(v, "year") else str(v)
+
+
+def _tr_int(v) -> int | None:
+    return None if v is None or pd.isna(v) else int(v)
+
+
+def _tr_floats(r, names: tuple[str, ...]) -> dict:
+    return {n: _float(getattr(r, n)) for n in names}
+
+
+_TR_METRICS = ("pinball", "crps", "mae", "bias", "cov50", "cov80", "cov90", "cov98")
+
+
+def _tr_backtest(df: pd.DataFrame) -> list[TrackRecordBacktest]:
+    return [
+        TrackRecordBacktest(
+            scope=str(r.scope),
+            model=str(r.model),
+            run_id=str(r.run_id),
+            code_hash=str(r.code_hash),
+            first_day=_tr_str(r.first_day),
+            last_day=_tr_str(r.last_day),
+            n_days=int(r.n_days),
+            n_hours=int(r.n_hours),
+            paired_n=_tr_int(r.paired_n),
+            **_tr_floats(r, (*_TR_METRICS, "crps_diff", "dm_stat", "dm_p")),
+        )
+        for r in df.itertuples(index=False)
+    ]
+
+
+@app.get("/api/track-record/summary", response_model=TrackRecordSummary)
+def track_record_summary():
+    """Live metrics per model, the stored backtest reference and the paired CRPS series.
+
+    Empty-but-valid before the first forecast is scored (``live`` rows with ``n_scored = 0``
+    or no rows at all); the backtest is reconstructed history and always labelled apart.
+    """
+    live_df = db.query("SELECT * FROM track_record_live")
+    bt = db.query("SELECT * FROM track_record_backtest ORDER BY scope, model")
+    daily = db.query("SELECT model, delivery_day, crps_diff FROM track_record_daily")
+    counts = db.query(
+        "SELECT status, count(*) AS n, min(issued_at) AS first_issue "
+        "FROM track_record_ledger GROUP BY status"
+    )
+    n_by = {} if counts.empty else {str(r.status): int(r.n) for r in counts.itertuples()}
+    live = [
+        TrackRecordLive(
+            model=str(r.model),
+            n_scored=int(r.n_scored),
+            n_pending=int(r.n_pending),
+            n_other=int(r.n_other),
+            first_issue=_tr_str(r.first_issue),
+            last_issue=_tr_str(r.last_issue),
+            first_day=_tr_str(r.first_day),
+            last_day=_tr_str(r.last_day),
+            paired_status=str(r.paired_status),
+            paired_n=_tr_int(r.paired_n),
+            **_tr_floats(r, (*_TR_METRICS, "crps_diff", "dm_stat", "dm_p")),
+        )
+        for r in live_df.itertuples(index=False)
+    ]
+    first_issue = None if counts.empty else _tr_str(counts["first_issue"].min())
+    allbt = _tr_backtest(bt) if not bt.empty else []
+    assumptions = {}
+    if not bt.empty:
+        assumptions = {k: str(v) for k, v in json.loads(bt["assumptions"].iloc[0]).items()}
+    return TrackRecordSummary(
+        built_at=_meta_val("refreshed_at_track_record"),
+        build_error=_meta_val("track_record_build_error") or None,
+        project=TR_PROJECT,
+        target=TR_TARGET,
+        subject=TR_SUBJECT,
+        baseline=TR_BASELINE,
+        min_paired_days=TR_MIN_PAIRED_DAYS,
+        models=list(TR_MODELS),
+        n_logged=sum(n_by.values()),
+        n_scored=n_by.get("scored", 0),
+        n_pending=n_by.get("pending", 0),
+        first_issue=first_issue,
+        live=live,
+        backtest=[b for b in allbt if b.scope == "all"],
+        backtest_years=[b for b in allbt if b.scope != "all"],
+        backtest_run_id=allbt[0].run_id if allbt else None,
+        backtest_code_hash=allbt[0].code_hash if allbt else None,
+        backtest_assumptions=assumptions,
+        paired_crps=[
+            TrackRecordPairedPoint(
+                model=str(r.model),
+                day=str(pd.Timestamp(r.delivery_day).date()),
+                crps_diff=float(r.crps_diff),
+            )
+            for r in (
+                daily.sort_values(["model", "delivery_day"]) if not daily.empty else daily
+            ).itertuples(index=False)
+        ],
+    )
+
+
+@app.get("/api/track-record/days", response_model=TrackRecordDays)
+def track_record_days(
+    model: str | None = Query(None, description="one desk model; omit for all"),
+    limit: int = Query(60, ge=1, le=1000),
+):
+    """Ledger rows, newest delivery day first: status and derived scores (no quantiles)."""
+    if model is not None and model not in TR_MODELS:
+        raise HTTPException(
+            status_code=404, detail=f"unknown model {model!r}; known: {', '.join(TR_MODELS)}"
+        )
+    where, params = ("WHERE model = ?", [model]) if model else ("", [])
+    total = db.scalar(f"SELECT count(*) FROM track_record_ledger {where}", params) or 0
+    df = db.query(
+        "SELECT ledger_id, model, model_version, issued_at, delivery_day, status, n_hours, "
+        "scored_at, pinball, crps, mae, bias FROM track_record_ledger "
+        f"{where} ORDER BY delivery_day DESC, issued_at DESC, model LIMIT ?",
+        [*params, limit],
+    )
+    days = [
+        TrackRecordDay(
+            ledger_id=int(r.ledger_id),
+            model=str(r.model),
+            model_version=str(r.model_version),
+            issued_at=str(r.issued_at),
+            delivery_day=_tr_str(r.delivery_day) or "",
+            status=str(r.status),
+            n_hours=_tr_int(r.n_hours),
+            scored_at=_tr_str(r.scored_at),
+            **_tr_floats(r, ("pinball", "crps", "mae", "bias")),
+        )
+        for r in df.itertuples(index=False)
+    ]
+    return TrackRecordDays(model=model, limit=limit, total=int(total), days=days)
+
+
+@app.get("/api/track-record/latest", response_model=TrackRecordLatest)
+def track_record_latest():
+    """The most recent issued forecast of each model: hourly p10-p90 fan plus the actual."""
+    df = db.query(
+        "SELECT model, model_version, issued_at, delivery_day, status, prediction, outcome "
+        "FROM track_record_ledger QUALIFY row_number() OVER "
+        "(PARTITION BY model ORDER BY issued_at DESC, ledger_id DESC) = 1"
+    )
+    out = []
+    order = {m: i for i, m in enumerate(TR_MODELS)}
+    for r in sorted(df.itertuples(index=False), key=lambda r: order.get(r.model, 99)):
+        pred = json.loads(r.prediction)
+        taus = [float(t) for t in pred["taus"]]
+        cols = {
+            k: taus.index(min(taus, key=lambda t: abs(t - v))) for k, v in TR_FAN_LEVELS.items()
+        }
+        outcome = json.loads(r.outcome) if isinstance(r.outcome, str) else None
+        actual = outcome["actual"] if outcome and outcome.get("status") == "observed" else None
+        hours = [
+            TrackRecordFanHour(
+                ts_utc=ts,
+                actual=None if actual is None else float(actual[i]),
+                **{k: float(pred["values"][i][c]) for k, c in cols.items()},
+            )
+            for i, ts in enumerate(pred["ts_utc"])
+        ]
+        out.append(
+            TrackRecordLatestModel(
+                model=str(r.model),
+                model_version=str(r.model_version),
+                issued_at=str(r.issued_at),
+                delivery_day=_tr_str(r.delivery_day) or "",
+                status=str(r.status),
+                hours=hours,
+            )
+        )
+    return TrackRecordLatest(built_at=_meta_val("refreshed_at_track_record"), models=out)
 
 
 @app.get("/api/hedge", response_model=HedgeResponse)

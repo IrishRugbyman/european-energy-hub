@@ -31,6 +31,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/pricing', label: 'Pricing', group: 'Tools', desc: 'Option pricers and Greeks', keywords: ['black-scholes', 'greeks', 'heston', 'spread option', 'asian', 'digital'] },
   { to: '/vol-surface', label: 'Vol Surface', group: 'Tools', desc: 'Parametric implied volatility surface', keywords: ['volatility', 'smile', 'skew', 'surface'] },
   { to: '/hedge', label: 'Hedging', group: 'Tools', desc: 'TTF hedging-policy backtest', keywords: ['hedge', 'tranches', 'budget', 'collar', 'consumer', 'industrial'] },
+  { to: '/track-record', label: 'Track record', group: 'Tools', desc: 'Live day-ahead price forecasts, scored once the auction clears', keywords: ['forecast', 'desk', 'crps', 'pinball', 'ledger', 'backtest', 'quantile', 'day-ahead'] },
 ]
 
 export function itemsOf(group: NavGroupId): NavItem[] {

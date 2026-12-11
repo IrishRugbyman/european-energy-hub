@@ -13,6 +13,7 @@ import { Route as VolSurfaceRouteImport } from './routes/vol-surface'
 import { Route as UsPowerRouteImport } from './routes/us-power'
 import { Route as UsPlantsRouteImport } from './routes/us-plants'
 import { Route as UsGasRouteImport } from './routes/us-gas'
+import { Route as TrackRecordRouteImport } from './routes/track-record'
 import { Route as SpreadsRouteImport } from './routes/spreads'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PricesRouteImport } from './routes/prices'
@@ -42,6 +43,11 @@ const UsPlantsRoute = UsPlantsRouteImport.update({
 const UsGasRoute = UsGasRouteImport.update({
   id: '/us-gas',
   path: '/us-gas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TrackRecordRoute = TrackRecordRouteImport.update({
+  id: '/track-record',
+  path: '/track-record',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SpreadsRoute = SpreadsRouteImport.update({
@@ -106,6 +112,7 @@ export interface FileRoutesByFullPath {
   '/prices': typeof PricesRoute
   '/pricing': typeof PricingRoute
   '/spreads': typeof SpreadsRoute
+  '/track-record': typeof TrackRecordRoute
   '/us-gas': typeof UsGasRoute
   '/us-plants': typeof UsPlantsRoute
   '/us-power': typeof UsPowerRoute
@@ -122,6 +129,7 @@ export interface FileRoutesByTo {
   '/prices': typeof PricesRoute
   '/pricing': typeof PricingRoute
   '/spreads': typeof SpreadsRoute
+  '/track-record': typeof TrackRecordRoute
   '/us-gas': typeof UsGasRoute
   '/us-plants': typeof UsPlantsRoute
   '/us-power': typeof UsPowerRoute
@@ -139,6 +147,7 @@ export interface FileRoutesById {
   '/prices': typeof PricesRoute
   '/pricing': typeof PricingRoute
   '/spreads': typeof SpreadsRoute
+  '/track-record': typeof TrackRecordRoute
   '/us-gas': typeof UsGasRoute
   '/us-plants': typeof UsPlantsRoute
   '/us-power': typeof UsPowerRoute
@@ -157,6 +166,7 @@ export interface FileRouteTypes {
     | '/prices'
     | '/pricing'
     | '/spreads'
+    | '/track-record'
     | '/us-gas'
     | '/us-plants'
     | '/us-power'
@@ -173,6 +183,7 @@ export interface FileRouteTypes {
     | '/prices'
     | '/pricing'
     | '/spreads'
+    | '/track-record'
     | '/us-gas'
     | '/us-plants'
     | '/us-power'
@@ -189,6 +200,7 @@ export interface FileRouteTypes {
     | '/prices'
     | '/pricing'
     | '/spreads'
+    | '/track-record'
     | '/us-gas'
     | '/us-plants'
     | '/us-power'
@@ -206,6 +218,7 @@ export interface RootRouteChildren {
   PricesRoute: typeof PricesRoute
   PricingRoute: typeof PricingRoute
   SpreadsRoute: typeof SpreadsRoute
+  TrackRecordRoute: typeof TrackRecordRoute
   UsGasRoute: typeof UsGasRoute
   UsPlantsRoute: typeof UsPlantsRoute
   UsPowerRoute: typeof UsPowerRoute
@@ -240,6 +253,13 @@ declare module '@tanstack/react-router' {
       path: '/us-gas'
       fullPath: '/us-gas'
       preLoaderRoute: typeof UsGasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/track-record': {
+      id: '/track-record'
+      path: '/track-record'
+      fullPath: '/track-record'
+      preLoaderRoute: typeof TrackRecordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/spreads': {
@@ -326,6 +346,7 @@ const rootRouteChildren: RootRouteChildren = {
   PricesRoute: PricesRoute,
   PricingRoute: PricingRoute,
   SpreadsRoute: SpreadsRoute,
+  TrackRecordRoute: TrackRecordRoute,
   UsGasRoute: UsGasRoute,
   UsPlantsRoute: UsPlantsRoute,
   UsPowerRoute: UsPowerRoute,

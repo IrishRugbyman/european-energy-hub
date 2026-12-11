@@ -35,6 +35,8 @@ returns to the opener only on dismiss), and the grouped mobile sheet. A new page
 in `NAV_ITEMS` plus its icon in `ICONS`. `__root.tsx` keeps the About modal (which lists every
 data source and map attribution: update it when a source is added) and the 404 component.
 
+`/track-record` (Tools) is the forecast desk's live record: latest forecast fan, live metrics next to the stored backtest, cumulative CRPS vs naive, backtest by year, ledger rows, methods. Its logic (labels, metric-row join, cumulative series, fan rows) is `lib/trackRecord.ts`, tested; the three endpoints are `api.trackRecordSummary/Latest/Days`, staleTime 15 min. It renders an explicit empty state (no scored day yet is the normal state at launch): never draw an estimate in its place.
+
 `/map` redirects to `/power`, which is the live unified price + generation dashboard. The
 root CLAUDE.md describes the redirect in the opposite direction; the code is the truth here.
 

@@ -2453,3 +2453,131 @@ class HedgePurchasesResponse(BaseModel):
     delivery_month: str
     spot: float | None
     purchases: list[HedgePurchase]
+
+
+# ---- /track-record: the forecast desk's live record (analytics/track_record.py) ----
+
+
+class TrackRecordLive(BaseModel):
+    """Live metrics of one model over its own scored days (hours pooled)."""
+
+    model: str
+    n_scored: int
+    n_pending: int
+    n_other: int  # settled without a scoreable outcome (no_observation / unscorable)
+    first_issue: str | None
+    last_issue: str | None
+    first_day: str | None
+    last_day: str | None
+    pinball: float | None  # EUR/MWh, mean over levels and hours
+    crps: float | None
+    mae: float | None  # of the median
+    bias: float | None  # median minus actual, mean
+    cov50: float | None
+    cov80: float | None
+    cov90: float | None
+    cov98: float | None
+    paired_status: str  # baseline | ok | n_too_small | unavailable
+    paired_n: int | None  # days both this model and the baseline were observed
+    crps_diff: float | None  # mean per-day CRPS minus the baseline's (negative = better)
+    dm_stat: float | None
+    dm_p: float | None
+
+
+class TrackRecordBacktest(BaseModel):
+    """Stored reference backtest of one model: overall (scope 'all') or one delivery year."""
+
+    scope: str
+    model: str
+    run_id: str
+    code_hash: str
+    first_day: str | None
+    last_day: str | None
+    n_days: int
+    n_hours: int
+    pinball: float | None
+    crps: float | None
+    mae: float | None
+    bias: float | None
+    cov50: float | None
+    cov80: float | None
+    cov90: float | None
+    cov98: float | None
+    paired_n: int | None
+    crps_diff: float | None
+    dm_stat: float | None
+    dm_p: float | None
+
+
+class TrackRecordPairedPoint(BaseModel):
+    model: str
+    day: str
+    crps_diff: float  # model minus baseline, same delivery day
+
+
+class TrackRecordSummary(BaseModel):
+    built_at: str | None
+    build_error: str | None  # set when the last refresh could not build the track record
+    project: str
+    target: str
+    subject: str
+    baseline: str
+    min_paired_days: int
+    models: list[str]
+    n_logged: int  # every ledger row of the desk
+    n_scored: int
+    n_pending: int
+    first_issue: str | None  # when the live record starts
+    live: list[TrackRecordLive]
+    backtest: list[TrackRecordBacktest]  # scope 'all'
+    backtest_years: list[TrackRecordBacktest]  # one row per (year, model)
+    backtest_run_id: str | None
+    backtest_code_hash: str | None
+    backtest_assumptions: dict[str, str]
+    paired_crps: list[TrackRecordPairedPoint]
+
+
+class TrackRecordDay(BaseModel):
+    ledger_id: int
+    model: str
+    model_version: str
+    issued_at: str
+    delivery_day: str
+    status: str  # pending | scored | no_observation | unscorable
+    n_hours: int | None
+    scored_at: str | None
+    pinball: float | None
+    crps: float | None
+    mae: float | None
+    bias: float | None
+
+
+class TrackRecordDays(BaseModel):
+    model: str | None
+    limit: int
+    total: int  # rows matching the model filter, before the limit
+    days: list[TrackRecordDay]
+
+
+class TrackRecordFanHour(BaseModel):
+    ts_utc: str
+    p10: float
+    p25: float
+    p50: float
+    p75: float
+    p90: float
+    actual: float | None
+
+
+class TrackRecordLatestModel(BaseModel):
+    model: str
+    model_version: str
+    issued_at: str
+    delivery_day: str
+    status: str
+    hours: list[TrackRecordFanHour]
+
+
+class TrackRecordLatest(BaseModel):
+    built_at: str | None
+    models: list[TrackRecordLatestModel]  # empty until the first forecast is logged

@@ -1,0 +1,191 @@
+// Pure logic of the /track-record page: labels, the live-versus-backtest metric rows, the
+// cumulative CRPS series and the fan-chart rows. No React or recharts, so vitest runs it in node.
+import type {
+  TrackRecordBacktest,
+  TrackRecordFanHour,
+  TrackRecordLive,
+  TrackRecordPairedPoint,
+  TrackRecordSummary,
+} from './api'
+
+export const DESK_TZ = 'Europe/Berlin'
+
+export interface ModelInfo {
+  label: string
+  desc: string
+}
+
+export const MODEL_INFO: Record<string, ModelInfo> = {
+  naive_d1: { label: 'Naive D-1', desc: 'Same hour yesterday. The baseline every model is compared with.' },
+  snaive_d7: { label: 'Seasonal naive D-7', desc: 'Same hour, same weekday last week.' },
+  fund_causal: {
+    label: 'Fundamental (causal)',
+    desc: 'Ridge on the price minus the gas marginal cost, lagged spreads, fuel levels and calendar: only inputs known at issue.',
+  },
+  fund_d1fc: {
+    label: 'Fundamental + D+1 forecasts',
+    desc: "Adds the delivery day's ENTSO-E load, wind and solar forecasts as first seen at issue. Conditional: skipped when they are not yet published.",
+  },
+}
+
+export const modelLabel = (m: string): string => MODEL_INFO[m]?.label ?? m
+
+/** Fixed series colours per model (data colours, same hues as the Tools pages). */
+export const MODEL_COLORS: Record<string, string> = {
+  naive_d1: 'hsl(215 15% 65%)',
+  snaive_d7: 'hsl(38 92% 60%)',
+  fund_causal: 'hsl(200 80% 60%)',
+  fund_d1fc: 'hsl(142 70% 55%)',
+}
+
+/** Rows in the order of `order` (the backend's model list); unknown models go last, by name. */
+export function orderByModels<T extends { model: string }>(rows: T[], order: string[]): T[] {
+  const rank = (m: string) => {
+    const i = order.indexOf(m)
+    return i < 0 ? order.length : i
+  }
+  return [...rows].sort((a, b) => rank(a.model) - rank(b.model) || a.model.localeCompare(b.model))
+}
+
+const isoDay = (iso: string | null | undefined): string | null => (iso ? iso.slice(0, 10) : null)
+
+/** "live, since 2026-12-12, 14 days": the header of the live column, never mixed with the backtest. */
+export function liveLabel(s: Pick<TrackRecordSummary, 'first_issue' | 'n_scored'>): string {
+  const since = isoDay(s.first_issue)
+  if (!since) return 'live: no forecast issued yet'
+  return `live, since ${since}, ${s.n_scored} ${s.n_scored === 1 ? 'day' : 'days'} scored`
+}
+
+/** "backtest 2022-11..2026-12, walk-forward": from the first and last delivery day stored. */
+export function backtestLabel(rows: Pick<TrackRecordBacktest, 'first_day' | 'last_day'>[]): string {
+  const firsts = rows.map((r) => r.first_day).filter((d): d is string => !!d)
+  const lasts = rows.map((r) => r.last_day).filter((d): d is string => !!d)
+  if (!firsts.length || !lasts.length) return 'backtest: none stored'
+  const lo = firsts.reduce((a, b) => (a < b ? a : b)).slice(0, 7)
+  const hi = lasts.reduce((a, b) => (a > b ? a : b)).slice(0, 7)
+  return `backtest ${lo}..${hi}, walk-forward`
+}
+
+/** p-value text: "p < 0.001" below 0.001, else three decimals. */
+export function fmtP(p: number | null | undefined): string {
+  if (p == null || Number.isNaN(p)) return '--'
+  return p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(3)}`
+}
+
+const sign = (v: number, d: number): string => `${v >= 0 ? '+' : '-'}${Math.abs(v).toFixed(d)}`
+
+/** Coverage as a whole percentage, "88%"; null gives "--". */
+export const fmtCov = (v: number | null | undefined): string => (v == null ? '--' : `${(v * 100).toFixed(0)}%`)
+
+/**
+ * The paired comparison against the baseline for a live row: the CRPS difference with its DM
+ * statistic and p-value once enough days are paired, else a plain statement of why not.
+ * Negative difference = better than the baseline.
+ */
+export function pairedText(
+  r: Pick<TrackRecordLive, 'paired_status' | 'paired_n' | 'crps_diff' | 'dm_stat' | 'dm_p'>,
+  minDays: number,
+): string {
+  if (r.paired_status === 'baseline') return 'baseline'
+  if (r.paired_status === 'ok' && r.crps_diff != null && r.dm_stat != null) {
+    return `${sign(r.crps_diff, 2)} (DM ${sign(r.dm_stat, 1)}, ${fmtP(r.dm_p)})`
+  }
+  if (r.paired_status === 'unavailable') return 'test unavailable'
+  return `n too small (${r.paired_n ?? 0} of ${minDays} paired days)`
+}
+
+/** Backtest counterpart: DM from the stored rows, shown only where the backend computed one. */
+export function backtestPairedText(r: Pick<TrackRecordBacktest, 'paired_n' | 'crps_diff' | 'dm_stat' | 'dm_p'>, isBaseline: boolean): string {
+  if (isBaseline) return 'baseline'
+  if (r.crps_diff == null || r.dm_stat == null) return `n too small (${r.paired_n ?? 0} paired days)`
+  return `${sign(r.crps_diff, 2)} (DM ${sign(r.dm_stat, 1)}, ${fmtP(r.dm_p)})`
+}
+
+export interface MetricRow {
+  model: string
+  live: TrackRecordLive | null
+  backtest: TrackRecordBacktest | null
+}
+
+/** One row per model joining its live summary and its overall backtest row (either may be absent). */
+export function metricRows(summary: Pick<TrackRecordSummary, 'models' | 'live' | 'backtest'>): MetricRow[] {
+  const names = new Set<string>(summary.models)
+  summary.live.forEach((r) => names.add(r.model))
+  summary.backtest.forEach((r) => names.add(r.model))
+  const rows = [...names].map((model) => ({
+    model,
+    live: summary.live.find((r) => r.model === model) ?? null,
+    backtest: summary.backtest.find((r) => r.model === model) ?? null,
+  }))
+  return orderByModels(rows, summary.models)
+}
+
+export interface CumulativePoint {
+  day: string
+  [model: string]: number | string | null
+}
+
+/**
+ * Cumulative CRPS difference to the baseline per model over delivery days (model minus
+ * baseline, summed from the first paired day: falling = beating the baseline). One row per
+ * day on which any model has a paired point; a model with no point that day is null so the
+ * chart breaks its line instead of drawing across the gap.
+ */
+export function cumulativeCrps(points: TrackRecordPairedPoint[]): CumulativePoint[] {
+  const days = [...new Set(points.map((p) => p.day))].sort()
+  const byModel = new Map<string, Map<string, number>>()
+  for (const p of points) {
+    if (!byModel.has(p.model)) byModel.set(p.model, new Map())
+    byModel.get(p.model)!.set(p.day, (byModel.get(p.model)!.get(p.day) ?? 0) + p.crps_diff)
+  }
+  const running = new Map<string, number>()
+  return days.map((day) => {
+    const row: CumulativePoint = { day }
+    for (const [model, perDay] of byModel) {
+      const d = perDay.get(day)
+      if (d === undefined) {
+        row[model] = null
+        continue
+      }
+      const total = (running.get(model) ?? 0) + d
+      running.set(model, total)
+      row[model] = total
+    }
+    return row
+  })
+}
+
+export interface FanRow {
+  ts: string
+  hour: string // local delivery hour, "00:00" ...
+  p50: number
+  band80: [number, number] // p10..p90
+  band50: [number, number] // p25..p75
+  actual: number | null
+}
+
+/** Local (Berlin) clock time of a UTC instant, "HH:MM". DST-safe: taken from Intl, not +1/+2. */
+export function localHour(tsUtc: string, tz: string = DESK_TZ): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(
+    new Date(tsUtc),
+  )
+}
+
+/** Rows for the fan chart: two nested bands, the median and the actual (null while unknown). */
+export function fanRows(hours: TrackRecordFanHour[]): FanRow[] {
+  return hours.map((h) => ({
+    ts: h.ts_utc,
+    hour: localHour(h.ts_utc),
+    p50: h.p50,
+    band80: [h.p10, h.p90],
+    band50: [h.p25, h.p75],
+    actual: h.actual,
+  }))
+}
+
+/** Share of the actuals that fall inside the 10-90 band, or null when none is known. */
+export function fanHitRate(hours: TrackRecordFanHour[]): number | null {
+  const known = hours.filter((h) => h.actual != null)
+  if (!known.length) return null
+  return known.filter((h) => h.actual! >= h.p10 && h.actual! <= h.p90).length / known.length
+}

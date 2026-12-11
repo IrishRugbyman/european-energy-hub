@@ -32,7 +32,7 @@ fits anything runs at build time, on the snapshot it is about to be served from.
 
 **Build-time** (`gas`, `lng`, `power`, `spreads`, `flows`, `generation`, `island`,
 `imbalance.build_imbalance_tables`, `congestion`, `gas_flows`, `divergence`, `hydro`,
-`hydro_balance`, `us_gas`, `us_power`, `us_plants`, `battery`, `heat_risk`, `hedge`): called only by
+`hydro_balance`, `us_gas`, `us_power`, `us_plants`, `battery`, `heat_risk`, `hedge`, `track_record`): called only by
 `refresh.py`. They read the **PostgreSQL `market_data`** DB through the market-data loaders
 (`from loaders._base import get_read_conn, _query`) and return `dict[str, DataFrame]` that a
 `_write_*` helper in refresh.py persists. They must never touch energy_hub.duckdb.
@@ -206,6 +206,17 @@ noise first.
   `refresh.py` catches that, logs a warning and writes the four `hedge_*` tables empty, so
   one bad DB.nomics day cannot take the whole refresh down. ICE TTF expiry uses the London
   calendar (`holidays.UK(subdiv="ENG")`): SEP-26 expired 2026-08-27, before the bank holiday.
+- `analytics/track_record.py` (the `/track-record` page) reads the forecast desk's
+  `forecast_ledger` (`load_scored`, `pending`) and the latest `forecast_backtest` run through the
+  loaders and writes four `track_record_*` tables. Scores are derived at build time from the stored
+  `(prediction, outcome)` with `quant_lib.forecast` (`score_row`, `score_pairs`), never read from the
+  ledger's `score` column (MF-D7). Live and backtest are never mixed; both pool hours over a model's
+  own days, and the DM test pairs on shared days vs `naive_d1` once `MIN_PAIRED_DAYS` (20) are paired.
+  Today the live ledger holds no desk row: the endpoints answer empty-but-valid and the page says so.
+  A build failure is caught in refresh.py (empty tables, `meta.track_record_build_error` set, shown by
+  the page) so it cannot take the refresh down. `models` are the constant `MODELS`; `/days` 404s on
+  any other name. Tests: `tests/test_track_record.py`, fixtures in `tests/track_record_fixture.py`
+  (known offsets so bias and MAE are checked by hand; `empty_client` is the live state today).
 - EUA everywhere in this app is `load_eua_calibrated_daily` (the CO2.L ETC rescaled to the
   EEX auction level), via `load_spread_inputs(..., eua_calibrated=True)` and `_build_prices`.
   The raw `load_eua_daily` is the ETC and sits 3-5 EUR below the allowance by 2026.

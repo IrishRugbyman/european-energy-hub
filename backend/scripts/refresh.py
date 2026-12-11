@@ -53,6 +53,8 @@ from analytics.island import build_island_tables
 from analytics.lng import build_lng_tables
 from analytics.power import build_power_correlations, build_power_tables
 from analytics.spreads import build_spreads_tables
+from analytics.track_record import TABLE_SCHEMAS as TRACK_RECORD_SCHEMAS
+from analytics.track_record import build_track_record_tables, empty_tables
 from analytics.us_gas import build_us_storage_tables
 from analytics.us_plants import build_us_plants_table
 from analytics.us_power import build_us_power_tables
@@ -221,6 +223,15 @@ def rebuild(skip_ingest: bool = False) -> None:
         logger.warning(f"hedge backtest failed, tables left empty: {exc!r}")
         hedge_tables = {}
 
+    logger.info("Building forecast-desk track record from market_data (PostgreSQL)...")
+    track_record_error = ""
+    try:
+        track_record_tables = build_track_record_tables()
+    except Exception as exc:
+        track_record_error = repr(exc)  # a ledger or scoring problem must not take the refresh down
+        logger.warning(f"track record failed, tables left empty: {exc!r}")
+        track_record_tables = empty_tables()
+
     logger.info("Building cross-border flows from market_data (PostgreSQL)...")
     flows_tables = build_flows_tables()
 
@@ -283,6 +294,7 @@ def rebuild(skip_ingest: bool = False) -> None:
         _write_divergence(conn, divergence_tables)
         _write_spreads(conn, spreads_tables)
         _write_hedge(conn, hedge_tables)
+        _write_track_record(conn, track_record_tables)
         _write_flows(conn, flows_tables)
         _write_generation(conn, generation_tables)
         _write_island(conn, island_tables)
@@ -321,6 +333,14 @@ def rebuild(skip_ingest: bool = False) -> None:
             "INSERT OR REPLACE INTO meta VALUES (?, ?)", ["refreshed_at_heat_risk", now_iso]
         )
         conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", ["refreshed_at_hydro", now_iso])
+        conn.execute(
+            "INSERT OR REPLACE INTO meta VALUES (?, ?)", ["refreshed_at_track_record", now_iso]
+        )
+        # An empty track record must not read as "no forecasts yet" when the build failed.
+        conn.execute(
+            "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+            ["track_record_build_error", track_record_error],
+        )
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -729,6 +749,21 @@ def _write_hedge(conn: duckdb.DuckDBPyConnection, tables: dict) -> None:
             conn.unregister("_h")
             counts[name] = len(df)
     logger.info(f"hedge: {counts or 'no data'}")
+
+
+def _write_track_record(conn: duckdb.DuckDBPyConnection, tables: dict) -> None:
+    """Forecast-desk track-record tables; always created, empty before the first scored day."""
+    counts = {}
+    for name, cols in TRACK_RECORD_SCHEMAS.items():
+        conn.execute(f"CREATE OR REPLACE TABLE {name} ({cols})")
+        df = tables.get(name)
+        if df is not None and not df.empty:
+            names = [c.split()[0] for c in cols.replace("\n", " ").split(",")]
+            conn.register("_t", df[names])
+            conn.execute(f"INSERT INTO {name} SELECT * FROM _t")
+            conn.unregister("_t")
+            counts[name] = len(df)
+    logger.info(f"track record: {counts or 'no rows yet'}")
 
 
 def _write_gas_flows(conn: duckdb.DuckDBPyConnection, tables: dict) -> None:

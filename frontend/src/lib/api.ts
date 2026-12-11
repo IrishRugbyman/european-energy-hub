@@ -1450,7 +1450,127 @@ export interface HedgePurchasesResponse {
   purchases: HedgePurchase[]
 }
 
+// ---- /track-record: the forecast desk's live record (backend analytics/track_record.py) ----
+
+export interface TrackRecordMetrics {
+  pinball: number | null
+  crps: number | null
+  mae: number | null
+  bias: number | null
+  cov50: number | null
+  cov80: number | null
+  cov90: number | null
+  cov98: number | null
+}
+
+export interface TrackRecordLive extends TrackRecordMetrics {
+  model: string
+  n_scored: number
+  n_pending: number
+  n_other: number
+  first_issue: string | null
+  last_issue: string | null
+  first_day: string | null
+  last_day: string | null
+  paired_status: 'baseline' | 'ok' | 'n_too_small' | 'unavailable' | string
+  paired_n: number | null
+  crps_diff: number | null
+  dm_stat: number | null
+  dm_p: number | null
+}
+
+export interface TrackRecordBacktest extends TrackRecordMetrics {
+  scope: string
+  model: string
+  run_id: string
+  code_hash: string
+  first_day: string | null
+  last_day: string | null
+  n_days: number
+  n_hours: number
+  paired_n: number | null
+  crps_diff: number | null
+  dm_stat: number | null
+  dm_p: number | null
+}
+
+export interface TrackRecordPairedPoint {
+  model: string
+  day: string
+  crps_diff: number
+}
+
+export interface TrackRecordSummary {
+  built_at: string | null
+  build_error: string | null
+  project: string
+  target: string
+  subject: string
+  baseline: string
+  min_paired_days: number
+  models: string[]
+  n_logged: number
+  n_scored: number
+  n_pending: number
+  first_issue: string | null
+  live: TrackRecordLive[]
+  backtest: TrackRecordBacktest[]
+  backtest_years: TrackRecordBacktest[]
+  backtest_run_id: string | null
+  backtest_code_hash: string | null
+  backtest_assumptions: Record<string, string>
+  paired_crps: TrackRecordPairedPoint[]
+}
+
+export interface TrackRecordFanHour {
+  ts_utc: string
+  p10: number
+  p25: number
+  p50: number
+  p75: number
+  p90: number
+  actual: number | null
+}
+
+export interface TrackRecordLatestModel {
+  model: string
+  model_version: string
+  issued_at: string
+  delivery_day: string
+  status: string
+  hours: TrackRecordFanHour[]
+}
+
+export interface TrackRecordLatest {
+  built_at: string | null
+  models: TrackRecordLatestModel[]
+}
+
+export interface TrackRecordDay extends Pick<TrackRecordMetrics, 'pinball' | 'crps' | 'mae' | 'bias'> {
+  ledger_id: number
+  model: string
+  model_version: string
+  issued_at: string
+  delivery_day: string
+  status: string
+  n_hours: number | null
+  scored_at: string | null
+}
+
+export interface TrackRecordDays {
+  model: string | null
+  limit: number
+  total: number
+  days: TrackRecordDay[]
+}
+
 export const api = {
+  trackRecordSummary: () => get<TrackRecordSummary>('/track-record/summary'),
+  trackRecordLatest: () => get<TrackRecordLatest>('/track-record/latest'),
+  trackRecordDays: (model: string | null, limit = 60) =>
+    get<TrackRecordDays>(
+      `/track-record/days?limit=${limit}${model ? `&model=${encodeURIComponent(model)}` : ''}`,
+    ),
   hedge: () => get<HedgeResponse>('/hedge'),
   hedgePurchases: (policy: string, deliveryMonth: string) =>
     get<HedgePurchasesResponse>(

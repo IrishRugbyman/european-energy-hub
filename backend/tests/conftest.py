@@ -1148,6 +1148,9 @@ def _seed_db(path: str) -> None:
             )
 
     _seed_hedge(conn)
+    from tests.track_record_fixture import seed_into, seeded_tables
+
+    seed_into(conn, seeded_tables())
     conn.close()
 
     # Wave 3: the model endpoints serve frozen tables, so build them the way refresh.py does
@@ -1166,6 +1169,29 @@ def seeded_db():
         path = str(Path(tmpdir) / "energy_hub.duckdb")
         _seed_db(path)
         yield path
+
+
+@pytest.fixture(scope="session")
+def empty_track_record_db():
+    """Seeded DB whose track-record tables hold the live state today: no scored forecast."""
+    from tests.track_record_fixture import empty_state_tables, seed_into
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = str(Path(tmpdir) / "energy_hub.duckdb")
+        conn = duckdb.connect(path)
+        seed_into(conn, empty_state_tables())
+        conn.close()
+        yield path
+
+
+@pytest.fixture()
+def empty_client(empty_track_record_db):
+    os.environ["ENERGY_DB"] = empty_track_record_db
+    from app.main import app
+
+    with TestClient(app) as c:
+        yield c
+    del os.environ["ENERGY_DB"]
 
 
 @pytest.fixture()

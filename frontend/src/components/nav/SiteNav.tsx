@@ -16,6 +16,7 @@ import {
   Menu,
   Search,
   ShieldCheck,
+  Target,
   TrendingUp,
   Wind,
   X,
@@ -39,6 +40,7 @@ const ICONS: Record<string, LucideIcon> = {
   '/pricing': Calculator,
   '/vol-surface': Box,
   '/hedge': ShieldCheck,
+  '/track-record': Target,
 }
 /** Route icon. createElement on a module-level map: no component is created during render. */
 function NavIcon({ to, className }: { to: string; className?: string }) {

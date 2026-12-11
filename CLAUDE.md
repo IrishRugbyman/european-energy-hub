@@ -1,6 +1,6 @@
 # CLAUDE.md - European Energy Hub
 
-Standalone live web app at **energy.lbzgiu.xyz**. Five dashboards:
+Standalone live web app at **energy.lbzgiu.xyz**. Five dashboards (plus **/track-record**, the forecast desk's live record, under Tools):
 **/gas** (EU gas storage choropleth, AGSI+), **/map** (unified power+generation choropleth - six metric
 modes: Price/Range/Neg-hrs/2yr-rank + Renewable%/Dominant-fuel; interconnections toggle; unified zone
 panel with price stats, fuel breakdown, 48h price chart, daily gen+RE% trend, daily price range),
@@ -34,7 +34,7 @@ is still DuckDB - it is precomputed by `refresh.py` and served read-only by the 
 |---|---|
 | `backend/app/main.py` | FastAPI :8004, all endpoints |
 | `backend/scripts/refresh.py` | Rebuilds energy_hub.duckdb from the `market_data` PostgreSQL DB |
-| `backend/analytics/` | gas.py, power.py, spreads.py, flows.py, generation.py, frozen.py (model freeze pass) |
+| `backend/analytics/` | gas.py, power.py, spreads.py, flows.py, generation.py, frozen.py (model freeze pass), track_record.py (forecast-desk ledger + backtest tables) |
 | `backend/data/energy_hub.duckdb` | Precomputed read-only DB served by API |
 | `frontend/src/routes/` | gas.tsx, power.tsx (the unified map), generation.tsx, spreads.tsx, prices.tsx, imbalance.tsx, us-*.tsx; map.tsx redirects to /power |
 | `frontend/src/components/map/` | EuroMap.tsx (unified choropleth, MapMetric), UnifiedZonePanel.tsx |
@@ -71,6 +71,7 @@ FastAPI + DuckDB + uv venv. Nginx + certbot TLS. Cloudflare proxy.
   the Elexon Market Index (EPEX short-term trades), not a day-ahead auction price, converted from
   GBP at the ECB fixing; generation mix from NESO. Reshaped into the ENTSO-E long formats by
   `analytics/gb.py` and capped at the ENTSO-E zones' last day so the map compares one day.
+- Forecast desk (`~/quant/forecast-desk`): the `forecast_ledger` (live, insert-only) and `forecast_backtest` tables in `market_data`, read through the market-data loaders by `analytics/track_record.py` for /track-record. No new fetcher. Live rows start with the desk's first `--commit` issue; until then the page shows only the stored backtest, labelled.
 - Netztransparenz (netztransparenz.de) - German reBAP imbalance prices (/imbalance), via the
   four TSOs' Daten-API (fetcher `rebap-de`). Not SMARD: the earlier SMARD module-4169 series was
   the DE/LU day-ahead price mislabelled as reBAP and has been purged. See the post-mortem in
