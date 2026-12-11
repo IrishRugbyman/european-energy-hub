@@ -43,6 +43,10 @@ is still DuckDB - it is precomputed by `refresh.py` and served read-only by the 
 | `energy-api.service` | systemd unit, :8004 |
 | `energy-refresh.service/.timer` | Twice-daily refresh (13:45 + 20:15 UTC) |
 
+Knowledge card: ~/quant/docs/knowledge/q01-imbalance-direction.md
+Knowledge card: ~/quant/docs/knowledge/q02-da-price-forecast.md
+Knowledge card: ~/quant/docs/knowledge/q03-fuel-carbon-spreads.md
+
 ## Service commands
 
 ```bash
