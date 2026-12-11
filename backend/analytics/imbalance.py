@@ -222,7 +222,7 @@ def weekday_baseline_signs(
     itself), and the prediction is +1 when that share is at least one half, else -1. A
     weekday absent from the window falls back to +1, the naive baseline's call.
 
-    It exists because ``imbalance-compare`` (2026-11-01) found this signal's excess accuracy
+    It exists because ``imbalance-compare`` (2026-11-01, now power-balancing/imbalance) found this signal's excess accuracy
     is what the weekday alone delivers (0.612 vs 0.646 on 2024-01..2025-03), and a page that
     shows only the always-above-trend baseline overstates the model.
 
