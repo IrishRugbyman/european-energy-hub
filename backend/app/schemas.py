@@ -2595,6 +2595,11 @@ class TrackRecordExplainModel(BaseModel):
     days: list[str]  # delivery days with an explanation, newest first
 
 
+class TrackRecordBlendWeights(BaseModel):
+    components: list[str]  # desk model names
+    weights: list[list[float]]  # per hour of `hours`, one weight per component, sum 1
+
+
 class TrackRecordExplain(BaseModel):
     """Attribution of one issued forecast. Empty (model/day None, no hours) when nothing is
     explained yet, which is the normal state before the first explained live issue."""
@@ -2606,6 +2611,7 @@ class TrackRecordExplain(BaseModel):
     issued_at: str | None
     families: list[str]
     hours: list[TrackRecordExplainHour]  # 23, 24 or 25 on a delivery day
+    blend: TrackRecordBlendWeights | None = None  # weights at the median; None: not a blend
     available: list[TrackRecordExplainModel]  # models (desk order) that have an explanation
 
 

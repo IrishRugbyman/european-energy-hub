@@ -1,5 +1,16 @@
 # Energy Hub Changelog
 
+## 2026-12-12 - /track-record: the blend is the headline model
+
+- `blend_wx_hb` added (backtest now, live rows from the 2026-12-13 issue) and labelled headline;
+  `fund_wx_dt_cal` and `gbm_wx_cal` are no longer "backtest only", they are issued as its
+  components. Reference backtest: run forecast-desk-0.1.0-9e3b7251aa27-2026-12-12.
+- `/api/track-record/explain` and `/importance` default to the blend, then to `gbm_wx_q_cal` until
+  the first blend row reaches a refresh. `explain` returns `blend`: each component's weight at the
+  median per hour, null for a single model or when the weights do not cover every hour.
+- The "Why this forecast" card shows those weights for the chosen hour or the day's mean. Checked in
+  a browser with a replayed forecast fed to the page only.
+
 ## 2026-12-12 - /track-record: the wider-tail version of the headline model
 
 `gbm_wx_q_cal_xs` added (backtest now, live rows from the 2026-12-13 issue); `gbm_wx_q_cal` stays

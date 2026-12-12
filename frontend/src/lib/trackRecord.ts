@@ -2,6 +2,7 @@
 // cumulative CRPS series and the fan-chart rows. No React or recharts, so vitest runs it in node.
 import type {
   TrackRecordBacktest,
+  TrackRecordBlendWeights,
   TrackRecordExplainHour,
   TrackRecordImportanceSubset,
   TrackRecordFanHour,
@@ -38,7 +39,7 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
   },
   gbm_wx: {
     label: 'LightGBM + weather + German calendar (challenger)',
-    desc: "Gradient-boosted trees on the same inputs, target and error construction as the calendar weather model, with monotone constraints (price rises with residual load, falls with wind and solar). Backtest CRPS 12.66 vs 13.36 (-5.3%, Diebold-Mariano p = 0.0008), mostly on price spikes (-13%) and negative-price hours (-27%). Issued at 10:50 from 2026-12-12 as a challenger: it failed the gate's holiday clause (holidays, bridges and days next to a holiday: 13.22 vs 12.77, not significant), so it is not the headline model. The calibrated direct-quantile version below passed the gate and is.",
+    desc: "Gradient-boosted trees on the same inputs, target and error construction as the calendar weather model, with monotone constraints (price rises with residual load, falls with wind and solar). Backtest CRPS 12.66 vs 13.36 (-5.3%, Diebold-Mariano p = 0.0008), mostly on price spikes (-13%) and negative-price hours (-27%). Issued at 10:50 from 2026-12-12 as a challenger: it failed the gate's holiday clause (holidays, bridges and days next to a holiday: 13.22 vs 12.77, not significant), so it is not the headline model. It enters the headline blend through its calibrated version.",
   },
   gbm_wx_q: {
     label: 'LightGBM direct quantiles',
@@ -77,20 +78,24 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
     desc: 'The weather model with the same calibration. Backtest only: not yet issued live.',
   },
   fund_wx_dt_cal: {
-    label: 'Fundamental + weather + calendar, calibrated (backtest only)',
-    desc: 'The calendar weather model with the same calibration. Backtest only.',
+    label: 'Fundamental + weather + calendar, calibrated',
+    desc: 'The calendar weather model with the same calibration. Issued at 10:50 from 2026-12-13 as a component of the headline blend.',
   },
   gbm_wx_cal: {
-    label: 'LightGBM + weather + calendar, calibrated (backtest only)',
-    desc: 'The LightGBM model with the same calibration. Backtest only.',
+    label: 'LightGBM + weather + calendar, calibrated',
+    desc: 'The LightGBM model with the same calibration. Issued at 10:50 from 2026-12-13 as a component of the headline blend.',
   },
   gbm_wx_q_cal: {
-    label: 'LightGBM direct quantiles, calibrated (headline)',
-    desc: 'The direct-quantile model with the same calibration: the best backtest score (CRPS 11.48 vs 13.40 for the weather model, -14%) and the first model to pass every clause of the promotion gate, holidays included. Its far tails stay too narrow (the 1-99% band holds 90% of hours) so read its 1% and 99% levels with care; the version below corrects them. Issued at 10:50 from 2026-12-12; until it has a live record of its own, its calibration map is fitted on the stored backtest forecasts.',
+    label: 'LightGBM direct quantiles, calibrated',
+    desc: 'The direct-quantile model with the same calibration, the headline model until the blend below replaced it on 2026-12-13. CRPS 11.48 vs 13.40 for the weather model (-14%), and the first model to pass every clause of the promotion gate, holidays included. Its far tails stay too narrow (the 1-99% band holds 90% of hours) so read its 1% and 99% levels with care; the version below corrects them. Issued at 10:50 from 2026-12-12; until it has a live record of its own, its calibration map is fitted on the stored backtest forecasts.',
   },
   gbm_wx_q_cal_xs: {
     label: 'LightGBM direct quantiles, calibrated, wider far tails',
-    desc: 'The headline model with its outermost levels moved out to where past prices actually fell: calibration alone cannot go beyond the 1% and 99% levels the model gives. Same median and same 80% band. Backtest: the 1-99% band holds 97% of hours instead of 90%, CRPS 11.45 vs 11.48 (Diebold-Mariano p < 0.001). Issued at 10:50 from 2026-12-13, next to the headline model.',
+    desc: 'The calibrated direct-quantile model with its outermost levels moved out to where past prices actually fell: calibration alone cannot go beyond the 1% and 99% levels the model gives. Same median and same 80% band. Backtest: the 1-99% band holds 97% of hours instead of 90%, CRPS 11.45 vs 11.48 (Diebold-Mariano p < 0.001). Issued at 10:50 from 2026-12-13; the main component of the headline blend.',
+  },
+  blend_wx_hb: {
+    label: 'Blend of three calibrated models (headline)',
+    desc: "The calibrated calendar weather model, the calibrated LightGBM model and the wider-tail direct-quantile model, mixed per quantile level and block of hours. The weights are those that gave the lowest pinball loss over the previous 365 days, only days before the one forecast. On the 596 days both cover, CRPS 11.50 vs 11.62 for its best component (-1.0%, Diebold-Mariano p = 0.007); the gain is on negative-price and ordinary hours, not on price spikes. The backtest columns cover each model's own days, and the blend's start three months later, so compare CRPS across rows with care. Issued at 10:50 from 2026-12-13. If a component is missing, no blend is issued that day.",
   },
   fund_d1fc_cal: {
     label: 'Fundamental + D+1 forecasts, calibrated (backtest only)',
@@ -116,6 +121,7 @@ export const MODEL_COLORS: Record<string, string> = {
   gbm_wx_q: 'hsl(15 85% 58%)',
   gbm_wx_q_cal: 'hsl(15 85% 74%)',
   gbm_wx_q_cal_xs: 'hsl(15 55% 45%)',
+  blend_wx_hb: 'hsl(95 65% 55%)',
   stack_wx: 'hsl(170 65% 48%)',
   fund_wx_h: 'hsl(250 50% 70%)',
   gbm_wx_h: 'hsl(330 55% 70%)',
@@ -362,6 +368,18 @@ export function explainTerms(hours: TrackRecordExplainHour[], hour: number | nul
   const k = hours[0].contrib.length
   const contrib = Array.from({ length: k }, (_, j) => hours.reduce((a, h) => a + h.contrib[j], 0) / n)
   return { base: hours.reduce((a, h) => a + h.base, 0) / n, contrib }
+}
+
+/** Share of each component in a blend's median, largest first: one hour, or the day's mean. */
+export function blendShares(
+  blend: TrackRecordBlendWeights | null | undefined,
+  hour: number | null,
+): { model: string; share: number }[] {
+  const rows = hour == null ? blend?.weights : blend?.weights.slice(hour, hour + 1)
+  if (!blend || !rows?.length) return []
+  return blend.components
+    .map((model, k) => ({ model, share: rows.reduce((a, w) => a + w[k], 0) / rows.length }))
+    .sort((a, b) => b.share - a.share)
 }
 
 /**

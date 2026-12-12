@@ -3,6 +3,7 @@ import type { TrackRecordBacktest, TrackRecordFanHour, TrackRecordLive } from '.
 import {
   backtestLabel,
   backtestPairedText,
+  blendShares,
   cumulativeCrps,
   explainTerms,
   familyColor,
@@ -221,6 +222,16 @@ describe('explanation maths', () => {
     expect(explainTerms(hrs, 1)).toEqual({ base: 60, contrib: [2, -3, -0.5] })
     expect(explainTerms(hrs, 5)).toBeNull()
     expect(explainTerms([], null)).toBeNull()
+  })
+
+  it('blendShares averages the day or picks an hour, largest first, and is empty without a blend', () => {
+    const b = { components: ['a', 'b'], weights: [[0.6, 0.4], [0.1, 0.9]] }
+    expect(blendShares(b, 0)).toEqual([{ model: 'a', share: 0.6 }, { model: 'b', share: 0.4 }])
+    const day = blendShares(b, null)
+    expect(day.map((s) => s.model)).toEqual(['b', 'a'])
+    expect(day[0].share).toBeCloseTo(0.65)
+    expect(blendShares(b, 7)).toEqual([])
+    expect(blendShares(null, null)).toEqual([])
   })
 
   it('waterfall chains the bars and closes on the sum of the terms', () => {

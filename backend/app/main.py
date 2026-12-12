@@ -274,6 +274,7 @@ from .schemas import (
     StorageTtfRollingCorrPoint,
     StorageTtfScatterPoint,
     TrackRecordBacktest,
+    TrackRecordBlendWeights,
     TrackRecordDay,
     TrackRecordDays,
     TrackRecordExplain,
@@ -2280,7 +2281,8 @@ def track_record_latest():
     return TrackRecordLatest(built_at=_meta_val("refreshed_at_track_record"), models=out)
 
 
-TR_DEFAULT_EXPLAIN_MODEL = "gbm_wx_q_cal"
+#: The headline model, then the previous one (until the first blend row reaches the snapshot).
+TR_DEFAULT_EXPLAIN_MODELS = ("blend_wx_hb", "gbm_wx_q_cal")
 
 
 def _tr_pick_model(model: str | None, available: list[str]) -> str | None:
@@ -2292,15 +2294,38 @@ def _tr_pick_model(model: str | None, available: list[str]) -> str | None:
                 status_code=404, detail=f"unknown model {model!r}; known: {', '.join(TR_MODELS)}"
             )
         return model
-    if TR_DEFAULT_EXPLAIN_MODEL in available:
-        return TR_DEFAULT_EXPLAIN_MODEL
+    for m in TR_DEFAULT_EXPLAIN_MODELS:
+        if m in available:
+            return m
     return available[0] if available else None
+
+
+def _tr_blend_weights(
+    model: str, day: str, issued_at: str, ts_utc: list[str]
+) -> TrackRecordBlendWeights | None:
+    """Component weights of a blended forecast at its median, aligned on ``ts_utc``.
+
+    None for a model that is not a blend, and for weights that do not match the hours."""
+    raw = db.scalar(
+        "SELECT prediction FROM track_record_ledger "
+        "WHERE model = ? AND delivery_day = ? AND issued_at = ? ORDER BY ledger_id DESC LIMIT 1",
+        [model, day, issued_at],
+    )
+    pred = json.loads(raw) if isinstance(raw, str) else {}
+    b = pred.get("blend")
+    if not b:
+        return None
+    by_ts = dict(zip(pred["ts_utc"], b["median_weights"], strict=False))
+    weights = [by_ts.get(ts) for ts in ts_utc]
+    if any(w is None or len(w) != len(b["components"]) for w in weights):
+        return None
+    return TrackRecordBlendWeights(components=b["components"], weights=weights)
 
 
 @app.get("/api/track-record/explain", response_model=TrackRecordExplain)
 def track_record_explain(
     model: str | None = Query(
-        None, description="desk model; default gbm_wx_q_cal, else the first with an explanation"
+        None, description="desk model; default the headline, else the first with an explanation"
     ),
     day: str | None = Query(
         None, description="delivery day YYYY-MM-DD; default the latest explained"
@@ -2368,12 +2393,14 @@ def track_record_explain(
                 ts_utc=str(ts), base=base, contrib=contrib, forecast=base + sum(contrib)
             )
         )
+    issued_at = str(df["issued_at"].iloc[0])
     return empty.model_copy(
         update={
             "day": use,
-            "issued_at": str(df["issued_at"].iloc[0]),
+            "issued_at": issued_at,
             "families": fams,
             "hours": hours,
+            "blend": _tr_blend_weights(chosen, use, issued_at, [h.ts_utc for h in hours]),
         }
     )
 
@@ -2382,7 +2409,7 @@ def track_record_explain(
 def track_record_importance(
     model: str | None = Query(
         None,
-        description="desk model; default gbm_wx_q_cal, else the first with an importance table",
+        description="desk model; default the headline, else the first with an importance table",
     ),
 ):
     """Which families moved the forecast, on average, over the latest backtest run: mean

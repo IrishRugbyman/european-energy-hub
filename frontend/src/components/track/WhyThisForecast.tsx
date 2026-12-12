@@ -15,6 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { api, type TrackRecordImportance } from '@/lib/api'
 import { CHART, TOOLTIP_STYLE } from '@/lib/pricingTheme'
 import {
+  blendShares,
   explainTerms,
   familyHint,
   familyLabel,
@@ -66,6 +67,7 @@ function Explain() {
     [terms, d],
   )
   const domain = useMemo(() => waterfallDomain(bars), [bars])
+  const shares = useMemo(() => blendShares(d?.blend, hour), [d, hour])
   const days = d?.available.find((a) => a.model === d.model)?.days ?? []
 
   return (
@@ -186,6 +188,13 @@ function Explain() {
               {d.issued_at && `, issued ${d.issued_at.slice(0, 16).replace('T', ' ')} UTC`}. The last bar is the issued median.
               {domain[0] !== 0 && ` The axis starts at ${domain[0]}, not at zero.`}
             </p>
+            {shares.length > 0 && (
+              <p className="text-xs text-muted-foreground" data-testid="blend-weights">
+                <span className="text-foreground">Weights in this blend.</span>{' '}
+                {shares.map((s) => `${modelLabel(s.model)} ${(s.share * 100).toFixed(0)}%`).join('; ')}.
+                At the median; other quantile levels have their own weights.
+              </p>
+            )}
             <ul className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
               {['base', ...d.families].map((f) => (
                 <li key={f}>

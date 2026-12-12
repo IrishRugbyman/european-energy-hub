@@ -1576,6 +1576,11 @@ export interface TrackRecordExplainModel {
   days: string[] // newest first
 }
 
+export interface TrackRecordBlendWeights {
+  components: string[]
+  weights: number[][] // per hour of `hours`, one weight per component
+}
+
 export interface TrackRecordExplain {
   built_at: string | null
   unit: string
@@ -1584,6 +1589,7 @@ export interface TrackRecordExplain {
   issued_at: string | null
   families: string[]
   hours: TrackRecordExplainHour[]
+  blend?: TrackRecordBlendWeights | null // weights at the median; absent for a single model
   available: TrackRecordExplainModel[]
 }
 

@@ -497,6 +497,53 @@ def test_explain_defaults_to_the_latest_explained_day(client):
     assert b["available"][0]["days"][0] == b["day"]
 
 
+def _client_with_blend(tmp_path, monkeypatch, mutate=lambda p: None):
+    """A ledger whose pending day also has a ``blend_wx_hb`` row (fund_causal's, with weights)."""
+    import copy
+
+    import duckdb
+    from analytics.track_record import build_tables
+    from fastapi.testclient import TestClient
+
+    from tests.track_record_fixture import seed_into
+
+    scored, pending = ledger_frames()
+    row = pending[pending["model"] == "fund_causal"].iloc[0].copy()
+    pred = copy.deepcopy(row["prediction"])
+    w = [[0.2, 0.8] if h < 12 else [0.5, 0.5] for h in range(24)]
+    pred["blend"] = {"components": ["gbm_wx_cal", "gbm_wx_q_cal_xs"], "median_weights": w}
+    mutate(pred)
+    row["model"], row["prediction"], row["ledger_id"] = "blend_wx_hb", pred, 9999
+    pending = pd.concat([pending, row.to_frame().T], ignore_index=True)
+    path = tmp_path / "energy_hub.duckdb"
+    conn = duckdb.connect(str(path))
+    seed_into(conn, build_tables(scored, pending, pd.DataFrame()))
+    conn.close()
+    monkeypatch.setenv("ENERGY_DB", str(path))
+    from app.main import app
+
+    return TestClient(app)
+
+
+def test_explain_defaults_to_the_blend_and_serves_its_weights(tmp_path, monkeypatch):
+    with _client_with_blend(tmp_path, monkeypatch) as c:
+        b = c.get("/api/track-record/explain").json()
+        single = c.get("/api/track-record/explain", params={"model": "fund_causal"}).json()
+    assert b["model"] == "blend_wx_hb" and len(b["hours"]) == 24
+    assert b["blend"]["components"] == ["gbm_wx_cal", "gbm_wx_q_cal_xs"]
+    assert b["blend"]["weights"][11] == [0.2, 0.8] and b["blend"]["weights"][12] == [0.5, 0.5]
+    assert single["blend"] is None
+
+
+def test_explain_drops_weights_that_do_not_cover_every_hour(tmp_path, monkeypatch):
+    def short(p):
+        p["blend"]["median_weights"].pop()
+
+    with _client_with_blend(tmp_path, monkeypatch, short) as c:
+        b = c.get("/api/track-record/explain").json()
+    assert b["model"] == "blend_wx_hb" and len(b["hours"]) == 24 and b["blend"] is None
+
+
 def test_explain_explicit_day_and_hour_order(client):
     b = client.get(
         "/api/track-record/explain", params={"model": "fund_causal", "day": "2026-12-03"}
