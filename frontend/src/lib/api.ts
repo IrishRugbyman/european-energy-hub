@@ -1564,7 +1564,51 @@ export interface TrackRecordDays {
   days: TrackRecordDay[]
 }
 
+export interface TrackRecordExplainHour {
+  ts_utc: string
+  base: number
+  contrib: number[] // one per `families`, same order
+  forecast: number // base + sum(contrib): the issued median
+}
+
+export interface TrackRecordExplainModel {
+  model: string
+  days: string[] // newest first
+}
+
+export interface TrackRecordExplain {
+  built_at: string | null
+  unit: string
+  model: string | null
+  day: string | null
+  issued_at: string | null
+  families: string[]
+  hours: TrackRecordExplainHour[]
+  available: TrackRecordExplainModel[]
+}
+
+export interface TrackRecordImportanceSubset {
+  subset: string
+  n_hours: number
+  rows: { family: string; mean_abs_eur: number; mean_eur: number }[]
+}
+
+export interface TrackRecordImportance {
+  built_at: string | null
+  unit: string
+  model: string | null
+  families: string[]
+  subsets: TrackRecordImportanceSubset[]
+  available: string[]
+}
+
 export const api = {
+  trackRecordExplain: (model: string | null, day: string | null) => {
+    const q = [model && `model=${encodeURIComponent(model)}`, day && `day=${encodeURIComponent(day)}`].filter(Boolean)
+    return get<TrackRecordExplain>(`/track-record/explain${q.length ? `?${q.join('&')}` : ''}`)
+  },
+  trackRecordImportance: (model: string | null) =>
+    get<TrackRecordImportance>(`/track-record/importance${model ? `?model=${encodeURIComponent(model)}` : ''}`),
   trackRecordSummary: () => get<TrackRecordSummary>('/track-record/summary'),
   trackRecordLatest: () => get<TrackRecordLatest>('/track-record/latest'),
   trackRecordDays: (model: string | null, limit = 60) =>

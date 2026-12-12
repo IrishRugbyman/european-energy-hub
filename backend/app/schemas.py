@@ -2581,3 +2581,50 @@ class TrackRecordLatestModel(BaseModel):
 class TrackRecordLatest(BaseModel):
     built_at: str | None
     models: list[TrackRecordLatestModel]  # empty until the first forecast is logged
+
+
+class TrackRecordExplainHour(BaseModel):
+    ts_utc: str
+    base: float  # today's gas-plant cost plus the model's average markup, EUR/MWh
+    contrib: list[float]  # one per entry of `families`, same order
+    forecast: float  # base + sum(contrib): the issued median
+
+
+class TrackRecordExplainModel(BaseModel):
+    model: str
+    days: list[str]  # delivery days with an explanation, newest first
+
+
+class TrackRecordExplain(BaseModel):
+    """Attribution of one issued forecast. Empty (model/day None, no hours) when nothing is
+    explained yet, which is the normal state before the first explained live issue."""
+
+    built_at: str | None
+    unit: str
+    model: str | None
+    day: str | None
+    issued_at: str | None
+    families: list[str]
+    hours: list[TrackRecordExplainHour]  # 23, 24 or 25 on a delivery day
+    available: list[TrackRecordExplainModel]  # models (desk order) that have an explanation
+
+
+class TrackRecordImportanceRow(BaseModel):
+    family: str
+    mean_abs_eur: float
+    mean_eur: float
+
+
+class TrackRecordImportanceSubset(BaseModel):
+    subset: str  # all | working | ... | spike | negative | a delivery year
+    n_hours: int
+    rows: list[TrackRecordImportanceRow]  # in family order
+
+
+class TrackRecordImportance(BaseModel):
+    built_at: str | None
+    unit: str
+    model: str | None
+    families: list[str]
+    subsets: list[TrackRecordImportanceSubset]  # display order; subsets with no hours omitted
+    available: list[str]  # models (desk order) with an importance table

@@ -4,7 +4,7 @@ The desk issues probabilistic DE-LU day-ahead price forecasts for delivery day D
 Berlin on D-1, before the 12:00 auction, and logs them insert-only to ``forecast_ledger``
 (PostgreSQL ``market_data``). Once the auction result is public each row is settled once with
 its outcome (the realised hourly prices). This module reads that ledger and the stored
-reference backtest (``forecast_backtest``) through the market-data loaders and builds four
+reference backtest (``forecast_backtest``) through the market-data loaders and builds the
 tables for ``refresh.py`` to persist (schemas in ``TABLE_SCHEMAS``):
 
 * ``track_record_ledger``: one row per ledger row (every issue of every model), with its
@@ -16,6 +16,11 @@ tables for ``refresh.py`` to persist (schemas in ``TABLE_SCHEMAS``):
   ``quant_lib.validation``) once at least ``MIN_PAIRED_DAYS`` days are paired.
 * ``track_record_daily``: per model and delivery day, the CRPS and the CRPS difference to the
   baseline on the same day (the cumulative difference is drawn from it).
+* ``track_record_explain``: the "why this forecast" attribution of every live ledger row that
+  carries ``prediction["explain"]`` (base + one contribution per family, per hour, long form).
+* ``track_record_importance``: per model and day subset, the mean absolute and mean signed
+  contribution of each family over the latest backtest run (rows that carry an explanation).
+  Explanations are only read here, never computed or fitted.
 * ``track_record_backtest``: the stored reference backtest (latest run only), overall
   (``scope = 'all'``) and per delivery year, with run id and code hash. The backtest is
   reconstructed history, never mixed into the live rows.
@@ -89,7 +94,35 @@ TABLE_SCHEMAS: dict[str, str] = {
         pinball DOUBLE, crps DOUBLE, mae DOUBLE, bias DOUBLE,
         cov50 DOUBLE, cov80 DOUBLE, cov90 DOUBLE, cov98 DOUBLE,
         paired_n INTEGER, crps_diff DOUBLE, dm_stat DOUBLE, dm_p DOUBLE, assumptions VARCHAR""",
+    "track_record_explain": """
+        model VARCHAR, delivery_day DATE, issued_at VARCHAR, ts_utc VARCHAR,
+        family VARCHAR, family_idx INTEGER, eur DOUBLE""",
+    "track_record_importance": """
+        model VARCHAR, subset VARCHAR, family VARCHAR, family_idx INTEGER,
+        mean_abs_eur DOUBLE, mean_eur DOUBLE, n_hours INTEGER""",
 }
+
+#: Largest allowed |base + sum(contrib) - issued median| per hour (EUR/MWh): the producer
+#: contract says "to 0.01 after rounding".
+EXPLAIN_TOL = 0.01 + 1e-6
+EXPLAIN_UNIT = "EUR/MWh"
+#: ``family`` value of the base term in ``track_record_explain`` (family_idx -1).
+BASE_FAMILY = "base"
+#: Importance subsets, in display order; one subset per delivery year follows them. They
+#: follow the desk's own day subsets (a bridge day is not a working day) and may overlap.
+SUBSETS = (
+    "all",
+    "working",
+    "saturday",
+    "sunday",
+    "holiday",
+    "bridge",
+    "next_to_holiday",
+    "spike",
+    "negative",
+)
+#: ``spike``: realised price at or above this quantile of the model's hours in the run.
+SPIKE_QUANTILE = 0.95
 
 
 def _empty(name: str) -> pd.DataFrame:
@@ -98,8 +131,50 @@ def _empty(name: str) -> pd.DataFrame:
 
 
 def empty_tables() -> dict[str, pd.DataFrame]:
-    """The four tables with no rows: the state before the first forecast is scored."""
+    """Every table with no rows: the state before the first forecast is scored."""
     return {name: _empty(name) for name in TABLE_SCHEMAS}
+
+
+def _explain_of(pred: Any) -> tuple[dict[str, Any] | None, str]:
+    """Validated ``prediction["explain"]`` as arrays, or ``(None, reason)``.
+
+    A row without the key is normal (naive models, rows stored before the key existed): the
+    reason is then ``""``. A row that carries it but breaks the contract (shape, unit, level
+    not in ``taus``, a non-finite number, ``base + sum(contrib)`` more than ``EXPLAIN_TOL``
+    from the issued median in any hour) is not served: the reason says why.
+    """
+    ex = pred.get("explain") if isinstance(pred, dict) else None
+    if ex is None:
+        return None, ""
+    try:
+        fams = [str(f) for f in ex["families"]]
+        level = float(ex["level"])
+        base = np.asarray(ex["base"], dtype=float)
+        contrib = np.asarray(ex["contrib"], dtype=float)
+        ts = list(pred["ts_utc"])
+        taus = np.asarray(pred["taus"], dtype=float)
+        vals = np.asarray(pred["values"], dtype=float)
+        unit = ex.get("unit", EXPLAIN_UNIT)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        return None, f"malformed explain: {exc!r}"
+    n = len(ts)
+    if unit != EXPLAIN_UNIT:
+        return None, f"unit {unit!r} is not {EXPLAIN_UNIT!r}"
+    if not fams or len(set(fams)) != len(fams) or BASE_FAMILY in fams or "" in fams:
+        return None, f"bad family list {fams!r}"
+    if n == 0 or base.shape != (n,) or contrib.shape != (n, len(fams)):
+        return None, f"misaligned: base {base.shape}, contrib {contrib.shape}, {n} hours"
+    if vals.shape != (n, len(taus)):
+        return None, f"prediction values {vals.shape} do not match {n} hours x {len(taus)} taus"
+    if not (np.isfinite(base).all() and np.isfinite(contrib).all() and np.isfinite(vals).all()):
+        return None, "non-finite number"
+    j = int(np.argmin(np.abs(taus - level)))
+    if abs(taus[j] - level) > 1e-9:
+        return None, f"level {level} is not among the taus"
+    err = float(np.max(np.abs(base + contrib.sum(axis=1) - vals[:, j])))
+    if err > EXPLAIN_TOL:
+        return None, f"invariant broken: max |base + sum(contrib) - median| = {err:.4f}"
+    return {"families": fams, "ts": ts, "base": base, "contrib": contrib}, ""
 
 
 def _iso(ts: Any) -> str | None:
@@ -187,6 +262,12 @@ def _pair(scored: pd.DataFrame, model: str) -> dict[str, Any]:
     return out
 
 
+def _prediction_json(pred: dict) -> str:
+    """The prediction as stored in the ledger table, without the (large) ``explain`` blob:
+    that lives in ``track_record_explain`` and must never ride along to the browser."""
+    return json.dumps({k: v for k, v in pred.items() if k != "explain"})
+
+
 def _ledger_table(scored: pd.DataFrame, pending: pd.DataFrame) -> pd.DataFrame:
     from quant_lib.forecast import score_row
 
@@ -200,7 +281,7 @@ def _ledger_table(scored: pd.DataFrame, pending: pd.DataFrame) -> pd.DataFrame:
             "delivery_day": r.series_id,
             "n_hours": len(r.prediction["ts_utc"]),
             "scored_at": _iso(r.scored_at),
-            "prediction": json.dumps(r.prediction),
+            "prediction": _prediction_json(r.prediction),
             "outcome": json.dumps(r.outcome),
         }
         if not _observed(r.outcome):
@@ -233,7 +314,7 @@ def _ledger_table(scored: pd.DataFrame, pending: pd.DataFrame) -> pd.DataFrame:
                 "delivery_day": r.series_id,
                 "status": "pending",
                 "n_hours": len(r.prediction["ts_utc"]),
-                "prediction": json.dumps(r.prediction),
+                "prediction": _prediction_json(r.prediction),
             }
         )
     cols = list(_empty("track_record_ledger").columns)
@@ -377,23 +458,165 @@ def _pair_backtest(part: pd.DataFrame, model: str) -> dict[str, Any]:
     return out
 
 
+def _warn_dropped(what: str, dropped: dict[str, list[str]]) -> None:
+    for model, reasons in dropped.items():
+        logger.warning(
+            f"track_record: dropped {len(reasons)} {what} explanation(s) of {model}; "
+            f"first: {reasons[0]}"
+        )
+
+
+def _explain_table(scored: pd.DataFrame, pending: pd.DataFrame) -> pd.DataFrame:
+    """Long-form attribution of every live ledger row that carries a valid explanation.
+
+    One row per (ledger row, hour, family), the base term as family ``base`` (``family_idx``
+    -1) and the families in the producer's order (``family_idx`` 0..F-1). A row that breaks
+    the contract is dropped with a warning, never served.
+    """
+    cols = list(_empty("track_record_explain").columns)
+    parts, dropped = [], {}
+    for frame in (scored, pending):
+        for r in frame.itertuples(index=False):
+            ex, why = _explain_of(r.prediction)
+            if ex is None:
+                if why:
+                    msg = f"ledger row {r.ledger_id} ({r.series_id}): {why}"
+                    logger.warning(f"track_record: dropped explanation of {r.model}, {msg}")
+                    dropped.setdefault(r.model, []).append(msg)
+                continue
+            n, names = len(ex["ts"]), [BASE_FAMILY, *ex["families"]]
+            eur = np.column_stack([ex["base"], ex["contrib"]])
+            parts.append(
+                pd.DataFrame(
+                    {
+                        "model": r.model,
+                        "delivery_day": r.series_id,
+                        "issued_at": _iso(r.issued_at),
+                        "ts_utc": np.repeat(ex["ts"], len(names)),
+                        "family": np.tile(names, n),
+                        "family_idx": np.tile(np.arange(-1, len(names) - 1), n),
+                        "eur": eur.reshape(-1),
+                    },
+                    columns=cols,
+                )
+            )
+    if not parts:
+        return pd.DataFrame(columns=cols)
+    df = pd.concat(parts, ignore_index=True)
+    df["delivery_day"] = pd.to_datetime(df["delivery_day"]).dt.date
+    return df.sort_values(
+        ["model", "delivery_day", "issued_at", "ts_utc", "family_idx"]
+    ).reset_index(drop=True)
+
+
+def _day_flags(days: list[str]) -> dict[str, dict[str, bool]]:
+    """Calendar subset membership of each local delivery day (Germany, Europe/Berlin)."""
+    from quant_lib.features.day_type import day_type_features
+
+    if not days:
+        return {}
+    noon = pd.DatetimeIndex([pd.Timestamp(f"{d} 12:00", tz="Europe/Berlin") for d in days])
+    f = day_type_features(noon, "DE", tz="Europe/Berlin")
+    out = {}
+    for d, (_, row) in zip(days, f.iterrows(), strict=True):
+        out[d] = {
+            "working": row["day_type"] == 0 and not row["is_bridge"],
+            "saturday": row["day_type"] == 1,
+            "sunday": row["day_type"] == 2 and not row["is_holiday"],
+            "holiday": bool(row["is_holiday"]),
+            "bridge": bool(row["is_bridge"]),
+            "next_to_holiday": bool(row["next_to_holiday"]),
+        }
+    return out
+
+
+def _importance_table(bt: pd.DataFrame) -> pd.DataFrame:
+    """Mean |contribution| and mean contribution per (model, subset, family) over the latest
+    backtest run, on the rows that carry a valid explanation and an observed outcome."""
+    cols = list(_empty("track_record_importance").columns)
+    if bt.empty:
+        return pd.DataFrame(columns=cols)
+    entries: dict[str, list[tuple[str, dict, np.ndarray]]] = {}
+    dropped: dict[str, list[str]] = {}
+    for r in bt[bt["outcome"].map(_observed)].itertuples(index=False):
+        ex, why = _explain_of(r.prediction)
+        if ex is None:
+            if why:
+                dropped.setdefault(r.model, []).append(f"{r.series_id}: {why}")
+            continue
+        if list(r.outcome["ts_utc"]) != ex["ts"]:
+            dropped.setdefault(r.model, []).append(f"{r.series_id}: outcome hours differ")
+            continue
+        actual = np.asarray(r.outcome["actual"], dtype=float)
+        entries.setdefault(r.model, []).append((r.series_id, ex, actual))
+    _warn_dropped("backtest", dropped)
+    flags = _day_flags(sorted({d for e in entries.values() for d, _, _ in e}))
+    rows = []
+    for model in (m for m in MODELS if m in entries):
+        thr = np.nanquantile(np.concatenate([a for _, _, a in entries[model]]), SPIKE_QUANTILE)
+        acc: dict[tuple[str, str], list[float]] = {}  # (subset, family) -> sum|x|, sum x, n
+        fam_idx: dict[str, int] = {}
+        for day, ex, actual in entries[model]:
+            n = len(actual)
+            masks = {"all": np.ones(n, bool)}
+            masks.update({k: np.full(n, v) for k, v in flags[day].items()})
+            masks["spike"] = actual >= thr
+            masks["negative"] = actual < 0
+            masks[day[:4]] = np.ones(n, bool)
+            for j, fam in enumerate(ex["families"]):
+                fam_idx.setdefault(fam, j)
+                for subset, mask in masks.items():
+                    x = ex["contrib"][mask, j]
+                    if x.size:
+                        a = acc.setdefault((subset, fam), [0.0, 0.0, 0])
+                        a[0] += float(np.abs(x).sum())
+                        a[1] += float(x.sum())
+                        a[2] += int(x.size)
+        years = sorted({s for s, _ in acc if s not in SUBSETS})
+        for subset in (*SUBSETS, *years):
+            for fam in sorted(fam_idx, key=fam_idx.get):
+                if (subset, fam) in acc:
+                    s_abs, s_sum, cnt = acc[(subset, fam)]
+                    rows.append(
+                        {
+                            "model": model,
+                            "subset": subset,
+                            "family": fam,
+                            "family_idx": fam_idx[fam],
+                            "mean_abs_eur": s_abs / cnt,
+                            "mean_eur": s_sum / cnt,
+                            "n_hours": cnt,
+                        }
+                    )
+    return pd.DataFrame(rows, columns=cols)
+
+
 def build_tables(
     scored: pd.DataFrame, pending: pd.DataFrame, backtest: pd.DataFrame
 ) -> dict[str, pd.DataFrame]:
-    """The four track-record tables from ledger frames (``loaders.ledger.load_scored`` /
+    """The six track-record tables from ledger frames (``loaders.ledger.load_scored`` /
     ``pending`` and ``loaders.backtest.load_backtest`` shapes). Pure: no database."""
     if scored.empty and pending.empty:
-        live, daily, ledger = (
-            _empty(n) for n in ("track_record_live", "track_record_daily", "track_record_ledger")
+        live, daily, ledger, explain = (
+            _empty(n)
+            for n in (
+                "track_record_live",
+                "track_record_daily",
+                "track_record_ledger",
+                "track_record_explain",
+            )
         )
     else:
         ledger = _ledger_table(scored, pending)
         live, daily = _live_tables(scored, pending)
+        explain = _explain_table(scored, pending)
     return {
         "track_record_ledger": ledger,
         "track_record_live": live,
         "track_record_daily": daily,
         "track_record_backtest": _backtest_table(backtest),
+        "track_record_explain": explain,
+        "track_record_importance": _importance_table(backtest),
     }
 
 

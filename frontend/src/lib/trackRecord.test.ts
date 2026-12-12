@@ -4,9 +4,15 @@ import {
   backtestLabel,
   backtestPairedText,
   cumulativeCrps,
+  explainTerms,
+  familyColor,
+  familyLabel,
+  FAMILY_INFO,
   fanHitRate,
   fanRows,
   fmtP,
+  hourLabels,
+  importanceBars,
   liveLabel,
   localHour,
   MODEL_COLORS,
@@ -15,6 +21,8 @@ import {
   modelLabel,
   orderByModels,
   pairedText,
+  subsetLabel,
+  waterfall,
 } from './trackRecord'
 
 const live = (model: string, o: Partial<TrackRecordLive> = {}): TrackRecordLive => ({
@@ -195,5 +203,83 @@ describe('calibrated models (forecast-desk v1.1)', () => {
     const order = ['naive_d1', 'snaive_d7', 'fund_causal', 'fund_d1fc', ...cal]
     const rows = [...cal, 'fund_d1fc', 'naive_d1'].map((model) => ({ model }))
     expect(orderByModels(rows, order).map((r) => r.model)).toEqual(['naive_d1', 'fund_d1fc', ...cal])
+  })
+})
+
+// ---------------------------------------------------------------- why this forecast
+
+describe('explanation maths', () => {
+  const hrs = [
+    { ts_utc: '2026-10-24T22:00:00Z', base: 50, contrib: [4, -1, 0.5], forecast: 53.5 },
+    { ts_utc: '2026-10-24T23:00:00Z', base: 60, contrib: [2, -3, -0.5], forecast: 58.5 },
+  ]
+  const fams = ['lags', 'wind', 'adjust']
+
+  it('explainTerms averages every hour equally, or picks one', () => {
+    expect(explainTerms(hrs, null)).toEqual({ base: 55, contrib: [3, -2, 0] })
+    expect(explainTerms(hrs, 1)).toEqual({ base: 60, contrib: [2, -3, -0.5] })
+    expect(explainTerms(hrs, 5)).toBeNull()
+    expect(explainTerms([], null)).toBeNull()
+  })
+
+  it('waterfall chains the bars and closes on the sum of the terms', () => {
+    const bars = waterfall(explainTerms(hrs, null)!, fams)
+    expect(bars.map((b) => b.key)).toEqual(['base', 'lags', 'wind', 'adjust', 'forecast'])
+    expect(bars.map((b) => [b.start, b.end])).toEqual([
+      [0, 55],
+      [55, 58],
+      [58, 56],
+      [56, 56],
+      [0, 56],
+    ])
+    expect(bars[2].range).toEqual([56, 58]) // a negative step floats between its two totals
+    expect(bars[4].value).toBeCloseTo((53.5 + 58.5) / 2) // mean of the issued medians
+  })
+
+  it('waterfall handles a negative base and a crossing of zero', () => {
+    const bars = waterfall({ base: -10, contrib: [25, -20] }, ['lags', 'wind'])
+    expect(bars[0].range).toEqual([-10, 0])
+    expect(bars[1].range).toEqual([-10, 15])
+    expect(bars[2].range).toEqual([-5, 15])
+    expect(bars[3].range).toEqual([-5, 0]) // forecast -5
+    expect(bars[3].kind).toBe('total')
+  })
+
+  it('hourLabels marks the repeated hour of a 25-hour day', () => {
+    const ts = Array.from({ length: 25 }, (_, i) => ({
+      ts_utc: new Date(Date.parse('2026-10-24T22:00:00Z') + i * 3600e3).toISOString(),
+    }))
+    const l = hourLabels(ts)
+    expect(l[0]).toBe('00:00')
+    expect(l[2]).toBe('02:00')
+    expect(l[3]).toBe('02:00 (2nd)')
+    expect(l[24]).toBe('23:00')
+  })
+
+  it('importanceBars sort by mean absolute contribution and keep the sign of the mean', () => {
+    const bars = importanceBars({
+      subset: 'all',
+      n_hours: 480,
+      rows: [
+        { family: 'wind', mean_abs_eur: 0.6, mean_eur: -0.05 },
+        { family: 'lags', mean_abs_eur: 2, mean_eur: 2 },
+      ],
+    })
+    expect(bars.map((b) => b.family)).toEqual(['lags', 'wind'])
+    expect(bars[1].mean).toBe(-0.05)
+    expect(importanceBars(undefined)).toEqual([])
+  })
+
+  it('labels: adjust is the error and calibration step, years show as themselves, unknown families as their name', () => {
+    expect(familyLabel('adjust')).toBe('Error and calibration adjustment')
+    expect(familyLabel('mystery')).toBe('mystery')
+    expect(familyColor('mystery')).toMatch(/^hsl/)
+    expect(subsetLabel('2025')).toBe('2025')
+    expect(subsetLabel('next_to_holiday')).toBe('Days next to a holiday')
+  })
+
+  it('every known family has its own colour', () => {
+    const colors = Object.values(FAMILY_INFO).map((f) => f.color)
+    expect(new Set(colors).size).toBe(colors.length)
   })
 })

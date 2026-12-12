@@ -43,6 +43,29 @@ def prediction(day: date, offset: float, width: float = 10.0) -> dict:
     }
 
 
+#: Models whose fixture rows carry ``prediction["explain"]`` (live and backtest).
+EXPLAINED = ("fund_causal",)
+FAMILIES = ["lags", "wind", "adjust"]
+
+
+def explain_block(pred: dict, level: float = 0.5) -> dict:
+    """Explanation with hand-computable numbers: lags +2.0, wind 0.1 * (hour index - 12),
+    adjust -0.5 in every hour; the base is whatever makes ``base + sum`` the issued median."""
+    j = pred["taus"].index(level)
+    contrib, base = [], []
+    for i, row in enumerate(pred["values"]):
+        c = [2.0, 0.1 * (i - 12), -0.5]
+        contrib.append(c)
+        base.append(row[j] - sum(c))
+    return {
+        "unit": "EUR/MWh",
+        "level": level,
+        "families": list(FAMILIES),
+        "base": base,
+        "contrib": contrib,
+    }
+
+
 def outcome(day: date, status: str = "observed") -> dict:
     if status != "observed":
         return {"status": status, "missing_ts": _ts(day)[:3]}
@@ -51,6 +74,9 @@ def outcome(day: date, status: str = "observed") -> dict:
 
 def _row(i: int, model: str, day: date, **extra) -> dict:
     issued = datetime(day.year, day.month, day.day, 8, 35, tzinfo=UTC) - timedelta(days=1)
+    pred = prediction(day, OFFSETS[model], 10.0 * (1 + 0.5 * (day.toordinal() % 3)))
+    if model in EXPLAINED:
+        pred["explain"] = explain_block(pred)
     return {
         "ledger_id": i,
         "issued_at": pd.Timestamp(issued),
@@ -62,7 +88,7 @@ def _row(i: int, model: str, day: date, **extra) -> dict:
         "horizon": "D+1",
         "series_id": day.isoformat(),
         # the fan width varies by day so per-day CRPS differences are not constant (DM needs variance)
-        "prediction": prediction(day, OFFSETS[model], 10.0 * (1 + 0.5 * (day.toordinal() % 3))),
+        "prediction": pred,
         "target_observable_after": pd.Timestamp(issued + timedelta(hours=5)),
         **extra,
     }

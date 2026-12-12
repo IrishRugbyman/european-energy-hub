@@ -8,14 +8,29 @@ day per model. Backtest: 10 days in each of 2025 and 2026.
 
 from __future__ import annotations
 
+import copy
+import json
+from datetime import date, timedelta
+
 import pandas as pd
 import pytest
-from analytics.track_record import BASELINE, MIN_PAIRED_DAYS, MODELS, build_tables, empty_tables
+from analytics.track_record import (
+    BASELINE,
+    EXPLAIN_TOL,
+    MIN_PAIRED_DAYS,
+    MODELS,
+    _explain_of,
+    build_tables,
+    empty_tables,
+)
+from loguru import logger
 
 from tests.track_record_fixture import (
+    FAMILIES,
     OFFSETS,
     backtest_frame,
     ledger_frames,
+    prediction,
     seeded_tables,
 )
 
@@ -259,3 +274,307 @@ def test_latest_carries_the_actual_once_the_day_is_scored(tmp_path, monkeypatch)
 
 def test_latest_empty_state(empty_client):
     assert empty_client.get("/api/track-record/latest").json()["models"] == []
+
+
+# ------------------------------------------------------------------ explanations
+# Fixture explanation of fund_causal (tests/track_record_fixture.explain_block): per hour lags
+# +2.0, wind 0.1 * (h - 12), adjust -0.5, base = median - sum. By hand over 24 hours:
+# mean |wind| = (0.1 * (1 + ... + 12) + 0.1 * (0 + ... + 11)) / 24 = (7.8 + 6.6) / 24 = 0.6,
+# mean wind = 0.1 * (-12) / 24 = -0.05.
+
+
+def _imp(tables, subset, family, model="fund_causal"):
+    t = tables["track_record_importance"]
+    row = t[(t.model == model) & (t.subset == subset) & (t.family == family)]
+    return None if row.empty else row.iloc[0]
+
+
+def test_explain_table_one_row_per_hour_and_family_with_base(tables):
+    ex = tables["track_record_explain"]
+    assert set(ex["model"]) == {"fund_causal"}
+    assert len(ex) == 26 * 24 * 4  # 25 scored + 1 pending day, base + 3 families
+    day = ex[ex.delivery_day == date(2026, 12, 1)]
+    h0 = day[day.ts_utc == day.ts_utc.min()].sort_values("family_idx")
+    assert list(h0["family"]) == ["base", *FAMILIES] and list(h0["family_idx"]) == [-1, 0, 1, 2]
+    # hour 0: median 50 + 2 = 52; contrib 2.0, -1.2, -0.5 -> base = 52 - 0.3 = 51.7
+    assert list(h0["eur"]) == pytest.approx([51.7, 2.0, -1.2, -0.5])
+    assert h0["issued_at"].iloc[0] == "2026-11-30T08:35:00Z"
+
+
+def test_ledger_table_does_not_carry_the_explain_blob(tables):
+    led = tables["track_record_ledger"]
+    assert not led["prediction"].str.contains("explain").any()
+    assert "explain" not in json.loads(led["prediction"].iloc[0])
+
+
+def test_models_without_explain_are_silent_and_absent(tables):
+    assert "naive_d1" not in set(tables["track_record_explain"]["model"])
+    assert _explain_of({"ts_utc": ["a"], "taus": [0.5], "values": [[1.0]]}) == (None, "")
+
+
+def test_importance_all_by_hand(tables):
+    assert _imp(tables, "all", "lags")["mean_abs_eur"] == pytest.approx(2.0)
+    wind = _imp(tables, "all", "wind")
+    assert wind["mean_abs_eur"] == pytest.approx(0.6) and wind["mean_eur"] == pytest.approx(-0.05)
+    assert wind["n_hours"] == 20 * 24
+    adj = _imp(tables, "all", "adjust")
+    assert adj["mean_abs_eur"] == pytest.approx(0.5) and adj["mean_eur"] == pytest.approx(-0.5)
+    assert set(tables["track_record_importance"]["model"]) == {"fund_causal"}
+
+
+def test_importance_subset_hours_by_hand(tables):
+    """June 2025: Sun 1 and 8, Sat 7, Whit Monday 9 (holiday), Mon-Fri 2-6 and Tue 10 working,
+    Mon 2 (after the Ascension bridge run), Fri 6 and Tue 10 are next to a holiday run. June 2026: Mon 1 - Wed 10 with Sat 6, Sun 7."""
+    n = lambda s: int(_imp(tables, s, "lags")["n_hours"])  # noqa: E731
+    assert n("all") == 480
+    assert n("working") == 14 * 24 and n("saturday") == 2 * 24 and n("sunday") == 3 * 24
+    assert n("holiday") == 24 and n("next_to_holiday") == 3 * 24
+    assert n("2025") == 240 and n("2026") == 240
+    assert _imp(tables, "bridge", "lags") is None  # no bridge day: omitted, not zero
+    assert _imp(tables, "negative", "lags") is None  # no negative price: omitted
+
+
+def test_importance_spike_is_the_top_five_percent_of_hours(tables):
+    # 20 days x hours 0..23: q95 of the 480 prices is 72 -> hours 22 and 23 of every day
+    lags = _imp(tables, "spike", "lags")
+    assert lags["n_hours"] == 40
+    wind = _imp(tables, "spike", "wind")  # 0.1 * 10 and 0.1 * 11, equally often
+    assert wind["mean_abs_eur"] == pytest.approx(1.05) and wind["mean_eur"] == pytest.approx(1.05)
+
+
+def test_importance_negative_subset_and_year_order():
+    scored, pending = ledger_frames()
+    bt = backtest_frame()
+    row = bt[(bt.model == "fund_causal") & (bt.series_id == "2025-06-02")].index[0]
+    out = copy.deepcopy(bt.at[row, "outcome"])
+    out["actual"] = [-5.0] + out["actual"][1:]  # one negative hour on a Monday
+    bt.at[row, "outcome"] = out
+    imp = build_tables(scored, pending, bt)["track_record_importance"]
+    neg = imp[(imp.subset == "negative") & (imp.family == "wind")].iloc[0]
+    assert neg["n_hours"] == 1
+    assert neg["mean_eur"] == pytest.approx(-1.2) and neg["mean_abs_eur"] == pytest.approx(1.2)
+    subs = list(dict.fromkeys(imp["subset"]))
+    assert subs == [
+        "all",
+        "working",
+        "saturday",
+        "sunday",
+        "holiday",
+        "next_to_holiday",
+        "spike",
+        "negative",
+        "2025",
+        "2026",
+    ]
+
+
+def _day25(base: float = 50.0) -> dict:
+    """The 25-hour fall-back day 2026-10-25 (a Sunday): 22:00Z the day before to 22:00Z."""
+    ts = [
+        (pd.Timestamp("2026-10-24T22:00:00Z") + pd.Timedelta(hours=h)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+        for h in range(25)
+    ]
+    pred = prediction(date(2026, 10, 25), 0.0)
+    pred["ts_utc"] = ts
+    pred["values"] = [[base + 1.5 + 5 * (t - 0.5) for t in pred["taus"]] for _ in range(25)]
+    pred["explain"] = {
+        "unit": "EUR/MWh",
+        "level": 0.5,
+        "families": ["lags", "adjust"],
+        "base": [base] * 25,
+        "contrib": [[2.0, -0.5] for _ in range(25)],
+    }
+    return pred
+
+
+def _single_row_frames(pred: dict, day: str, model: str = "fund_causal"):
+    row = {
+        "ledger_id": 1,
+        "issued_at": pd.Timestamp("2026-10-24T08:35:00Z"),
+        "model": model,
+        "model_version": "0.1.0",
+        "series_id": day,
+        "project": "forecast-desk",
+        "target": "da_price",
+        "horizon": "D+1",
+        "subject": "DE-LU",
+        "prediction": pred,
+        "outcome": {
+            "status": "observed",
+            "ts_utc": pred["ts_utc"],
+            "actual": [50.0] * len(pred["ts_utc"]),
+        },
+        "scored_at": pd.Timestamp("2026-10-25T12:00:00Z"),
+    }
+    return pd.DataFrame([row]), pd.DataFrame()
+
+
+def test_25_hour_day_explain_and_importance_by_hand():
+    pred = _day25()
+    scored, pending = _single_row_frames(pred, "2026-10-25")
+    bt = scored.assign(run_id="r", code_hash="h", assumptions=[{}])
+    t = build_tables(scored, pending, bt)
+    ex = t["track_record_explain"]
+    assert len(ex) == 25 * 3 and ex["ts_utc"].nunique() == 25
+    assert ex[ex.family == "base"]["eur"].eq(50.0).all()
+    # base 50 + 2.0 - 0.5 = 51.5 = issued median in each of the 25 hours
+    imp = t["track_record_importance"].set_index(["subset", "family"])
+    assert imp.loc[("all", "lags"), "n_hours"] == 25
+    assert imp.loc[("sunday", "lags"), "n_hours"] == 25  # the whole local day, 25 hours
+    assert imp.loc[("all", "adjust"), "mean_eur"] == pytest.approx(-0.5)
+    assert ("working", "lags") not in imp.index
+
+
+def _logged(fn):
+    msgs = []
+    sink = logger.add(lambda m: msgs.append(str(m)), level="WARNING")
+    try:
+        return fn(), msgs
+    finally:
+        logger.remove(sink)
+
+
+@pytest.mark.parametrize(
+    "mutate, why",
+    [
+        (
+            lambda p: p["explain"]["base"].__setitem__(3, p["explain"]["base"][3] + 0.05),
+            "invariant",
+        ),
+        (lambda p: p["explain"].update(base=p["explain"]["base"][:-1]), "misaligned"),
+        (lambda p: p["explain"]["contrib"][2].pop(), "malformed"),
+        (lambda p: p["explain"].update(level=0.5123), "level"),
+        (lambda p: p["explain"].update(unit="EUR/kWh"), "unit"),
+        (lambda p: p["explain"]["base"].__setitem__(0, float("nan")), "non-finite"),
+        (lambda p: p["explain"].update(families=["lags", "lags", "adjust"]), "family"),
+    ],
+)
+def test_broken_explanation_is_dropped_with_a_warning(mutate, why):
+    pred = _day25()
+    mutate(pred)
+    scored, pending = _single_row_frames(pred, "2026-10-25")
+    t, msgs = _logged(lambda: build_tables(scored, pending, pd.DataFrame()))
+    assert t["track_record_explain"].empty
+    assert any("dropped explanation" in m and why in m for m in msgs), msgs
+    assert len(t["track_record_ledger"]) == 1  # the forecast itself still shows
+
+
+def test_explanation_within_the_rounding_tolerance_is_kept():
+    pred = _day25()
+    pred["explain"]["base"][0] += 0.009
+    assert EXPLAIN_TOL >= 0.01
+    assert _explain_of(pred)[0] is not None
+
+
+def test_importance_drops_a_misaligned_backtest_row_with_a_warning():
+    pred = _day25()
+    scored, pending = _single_row_frames(pred, "2026-10-25")
+    bt = scored.assign(run_id="r", code_hash="h", assumptions=[{}])
+    bt.at[0, "outcome"] = {**bt.at[0, "outcome"], "ts_utc": pred["ts_utc"][::-1]}
+    t, msgs = _logged(lambda: build_tables(scored.iloc[0:0], pending, bt))
+    assert t["track_record_importance"].empty
+    assert any("dropped 1 backtest explanation" in m for m in msgs), msgs
+
+
+# ------------------------------------------------------------------ endpoints
+
+
+def test_explain_defaults_to_the_latest_explained_day(client):
+    r = client.get("/api/track-record/explain")
+    assert r.status_code == 200
+    b = r.json()
+    assert b["model"] == "fund_causal" and b["unit"] == "EUR/MWh"
+    assert b["day"] == (date(2026, 12, 1) + timedelta(days=26)).isoformat()  # the pending day
+    assert b["families"] == FAMILIES and len(b["hours"]) == 24
+    assert b["issued_at"].endswith("T08:35:00Z")
+    h0 = b["hours"][0]
+    assert h0["contrib"] == pytest.approx([2.0, -1.2, -0.5])
+    assert h0["forecast"] == pytest.approx(52.0) and h0["base"] == pytest.approx(51.7)
+    assert [m["model"] for m in b["available"]] == ["fund_causal"]
+    assert len(b["available"][0]["days"]) == 26
+    assert b["available"][0]["days"][0] == b["day"]
+
+
+def test_explain_explicit_day_and_hour_order(client):
+    b = client.get(
+        "/api/track-record/explain", params={"model": "fund_causal", "day": "2026-12-03"}
+    ).json()
+    assert b["day"] == "2026-12-03"
+    assert [h["ts_utc"] for h in b["hours"]] == sorted(h["ts_utc"] for h in b["hours"])
+    assert [round(h["forecast"], 6) for h in b["hours"]] == [52.0 + i for i in range(24)]
+
+
+def test_explain_404s(client):
+    assert client.get("/api/track-record/explain", params={"model": "nope"}).status_code == 404
+    r = client.get("/api/track-record/explain", params={"day": "2020-01-01"})
+    assert r.status_code == 404 and "2026-12-03" in r.json()["detail"]
+    r = client.get("/api/track-record/explain", params={"model": "naive_d1", "day": "2026-12-03"})
+    assert r.status_code == 404
+
+
+def test_explain_known_model_without_explanation_is_an_empty_200(client):
+    b = client.get("/api/track-record/explain", params={"model": "naive_d1"}).json()
+    assert b["model"] == "naive_d1" and b["hours"] == [] and b["day"] is None
+    assert [m["model"] for m in b["available"]] == ["fund_causal"]
+
+
+def test_explain_empty_ledger_is_an_empty_200(empty_client):
+    r = empty_client.get("/api/track-record/explain")
+    assert r.status_code == 200
+    b = r.json()
+    assert b["model"] is None and b["day"] is None and b["hours"] == [] and b["available"] == []
+    assert (
+        empty_client.get("/api/track-record/explain", params={"day": "2026-12-03"}).status_code
+        == 404
+    )
+
+
+def test_explain_and_importance_survive_a_database_without_the_tables(tmp_path, monkeypatch):
+    import duckdb
+    from fastapi.testclient import TestClient
+
+    path = tmp_path / "energy_hub.duckdb"
+    duckdb.connect(str(path)).close()
+    monkeypatch.setenv("ENERGY_DB", str(path))
+    from app.main import app
+
+    with TestClient(app) as c:
+        b = c.get("/api/track-record/explain").json()
+        assert b["hours"] == [] and b["available"] == [] and b["model"] is None
+        i = c.get("/api/track-record/importance").json()
+        assert i["subsets"] == [] and i["available"] == [] and i["model"] is None
+
+
+def test_importance_endpoint_by_hand(client):
+    b = client.get("/api/track-record/importance").json()
+    assert b["model"] == "fund_causal" and b["available"] == ["fund_causal"]
+    assert b["families"] == FAMILIES
+    subs = {s["subset"]: s for s in b["subsets"]}
+    assert [s["subset"] for s in b["subsets"]][:2] == ["all", "working"]
+    assert [s["subset"] for s in b["subsets"]][-2:] == ["2025", "2026"]
+    assert "bridge" not in subs and "negative" not in subs
+    assert subs["all"]["n_hours"] == 480 and subs["holiday"]["n_hours"] == 24
+    rows = {r["family"]: r for r in subs["all"]["rows"]}
+    assert [r["family"] for r in subs["all"]["rows"]] == FAMILIES
+    assert rows["wind"]["mean_abs_eur"] == pytest.approx(0.6)
+    assert rows["wind"]["mean_eur"] == pytest.approx(-0.05)
+
+
+def test_importance_404_and_known_model_without_table_is_empty(client):
+    assert client.get("/api/track-record/importance", params={"model": "nope"}).status_code == 404
+    b = client.get("/api/track-record/importance", params={"model": "naive_d1"}).json()
+    assert b["model"] == "naive_d1" and b["subsets"] == []
+
+
+def test_importance_is_served_before_any_live_forecast(empty_client):
+    # no live forecast yet, but the stored backtest is explained: importance is still served
+    e = empty_client.get("/api/track-record/importance").json()
+    assert e["model"] == "fund_causal" and e["subsets"][0]["n_hours"] == 480
+
+
+def test_no_existing_endpoint_ships_the_explain_blob(client):
+    for url in ("days", "latest", "summary"):
+        r = client.get(f"/api/track-record/{url}")
+        assert "explain" not in r.text and "contrib" not in r.text, url

@@ -2,6 +2,8 @@
 // cumulative CRPS series and the fan-chart rows. No React or recharts, so vitest runs it in node.
 import type {
   TrackRecordBacktest,
+  TrackRecordExplainHour,
+  TrackRecordImportanceSubset,
   TrackRecordFanHour,
   TrackRecordLive,
   TrackRecordPairedPoint,
@@ -268,4 +270,169 @@ export function fanHitRate(hours: TrackRecordFanHour[]): number | null {
   const known = hours.filter((h) => h.actual != null)
   if (!known.length) return null
   return known.filter((h) => h.actual! >= h.p10 && h.actual! <= h.p90).length / known.length
+}
+
+// ---------------------------------------------------------------- why this forecast
+
+export interface FamilyInfo {
+  label: string
+  color: string
+  hint: string
+}
+
+/**
+ * Feature families of an explanation. Attributions describe what the model used, not what
+ * caused the price. `residual_load` is load minus weather-derived wind and solar, so part of
+ * wind's and solar's effect sits inside it.
+ */
+export const FAMILY_INFO: Record<string, FamilyInfo> = {
+  base: {
+    label: 'Gas-plant cost + average markup',
+    color: 'hsl(215 15% 65%)',
+    hint: "Today's cost of running a gas plant, plus the markup the model has averaged over its training days.",
+  },
+  lags: { label: 'Recent prices', color: 'hsl(38 92% 60%)', hint: 'Lagged prices and spreads over the last days.' },
+  fuel: { label: 'Fuel and carbon', color: 'hsl(25 80% 50%)', hint: 'Gas, coal and carbon price levels.' },
+  residual_load: {
+    label: 'Residual load',
+    color: 'hsl(280 65% 65%)',
+    hint: 'Load minus weather-derived wind and solar. Part of the wind and solar effect is inside this bar.',
+  },
+  wind: { label: 'Wind', color: 'hsl(190 70% 50%)', hint: 'Wind output beyond what residual load already holds.' },
+  solar: { label: 'Solar', color: 'hsl(50 90% 55%)', hint: 'Solar output beyond what residual load already holds.' },
+  temperature: { label: 'Temperature', color: 'hsl(350 75% 62%)', hint: 'Weather-forecast temperature.' },
+  calendar: { label: 'Calendar', color: 'hsl(150 55% 48%)', hint: 'Hour, weekday, holidays and season.' },
+  adjust: {
+    label: 'Error and calibration adjustment',
+    color: 'hsl(230 15% 55%)',
+    hint: "The step from the model's central prediction to the issued median: the median of its recent errors for that block of hours, quantile ordering and, for calibrated models, the calibration.",
+  },
+}
+
+const FALLBACK_FAMILY: FamilyInfo = { label: '', color: 'hsl(0 0% 60%)', hint: '' }
+
+export const familyLabel = (f: string): string => FAMILY_INFO[f]?.label || f
+export const familyColor = (f: string): string => (FAMILY_INFO[f] ?? FALLBACK_FAMILY).color
+export const familyHint = (f: string): string => FAMILY_INFO[f]?.hint ?? ''
+
+/** Display names of the importance subsets; a delivery year is shown as itself. */
+export const SUBSET_LABELS: Record<string, string> = {
+  all: 'All hours',
+  working: 'Working days',
+  saturday: 'Saturdays',
+  sunday: 'Sundays',
+  holiday: 'Public holidays',
+  bridge: 'Bridge days',
+  next_to_holiday: 'Days next to a holiday',
+  spike: 'Price spikes (top 5% of hours)',
+  negative: 'Negative prices',
+}
+export const subsetLabel = (s: string): string => SUBSET_LABELS[s] ?? s
+
+export interface WaterfallBar {
+  key: string // 'base' | family | 'forecast'
+  label: string
+  value: number // the term itself (base, a contribution, or the forecast)
+  start: number // running total before the bar (0 for base and forecast)
+  end: number // running total after it
+  range: [number, number] // [min, max] of start/end: what a floating bar draws
+  color: string
+  kind: 'base' | 'delta' | 'total'
+}
+
+/** The bar for one hour, or the mean over all hours when `hour` is null. */
+export interface ExplainTerms {
+  base: number
+  contrib: number[]
+}
+
+/** Per-hour terms, or their plain mean over the day's hours (23, 24 or 25: every hour weighs the same). */
+export function explainTerms(hours: TrackRecordExplainHour[], hour: number | null): ExplainTerms | null {
+  if (!hours.length) return null
+  if (hour != null) {
+    const h = hours[hour]
+    return h ? { base: h.base, contrib: [...h.contrib] } : null
+  }
+  const n = hours.length
+  const k = hours[0].contrib.length
+  const contrib = Array.from({ length: k }, (_, j) => hours.reduce((a, h) => a + h.contrib[j], 0) / n)
+  return { base: hours.reduce((a, h) => a + h.base, 0) / n, contrib }
+}
+
+/**
+ * Waterfall bars base -> each family -> forecast. Running totals chain exactly (each bar
+ * starts where the last ended) and the closing bar is the sum, which is the issued median.
+ */
+export function waterfall(terms: ExplainTerms, families: string[]): WaterfallBar[] {
+  const bars: WaterfallBar[] = [
+    {
+      key: 'base',
+      label: familyLabel('base'),
+      value: terms.base,
+      start: 0,
+      end: terms.base,
+      range: [Math.min(0, terms.base), Math.max(0, terms.base)],
+      color: familyColor('base'),
+      kind: 'base',
+    },
+  ]
+  let run = terms.base
+  families.forEach((f, j) => {
+    const v = terms.contrib[j]
+    bars.push({
+      key: f,
+      label: familyLabel(f),
+      value: v,
+      start: run,
+      end: run + v,
+      range: [Math.min(run, run + v), Math.max(run, run + v)],
+      color: familyColor(f),
+      kind: 'delta',
+    })
+    run += v
+  })
+  bars.push({
+    key: 'forecast',
+    label: 'Forecast (median)',
+    value: run,
+    start: 0,
+    end: run,
+    range: [Math.min(0, run), Math.max(0, run)],
+    color: 'hsl(210 90% 60%)',
+    kind: 'total',
+  })
+  return bars
+}
+
+/** Local clock labels of a delivery day's hours; the repeated hour of a 25-hour day gets " (2nd)". */
+export function hourLabels(hours: Pick<TrackRecordExplainHour, 'ts_utc'>[]): string[] {
+  const seen = new Map<string, number>()
+  return hours.map((h) => {
+    const l = localHour(h.ts_utc)
+    const n = (seen.get(l) ?? 0) + 1
+    seen.set(l, n)
+    return n > 1 ? `${l} (2nd)` : l
+  })
+}
+
+export interface ImportanceBar {
+  family: string
+  label: string
+  color: string
+  meanAbs: number
+  mean: number
+}
+
+/** Bars of one subset, largest mean absolute contribution first. */
+export function importanceBars(subset: TrackRecordImportanceSubset | undefined): ImportanceBar[] {
+  if (!subset) return []
+  return subset.rows
+    .map((r) => ({
+      family: r.family,
+      label: familyLabel(r.family),
+      color: familyColor(r.family),
+      meanAbs: r.mean_abs_eur,
+      mean: r.mean_eur,
+    }))
+    .sort((a, b) => b.meanAbs - a.meanAbs)
 }

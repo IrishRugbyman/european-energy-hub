@@ -17,10 +17,12 @@ from typing import Any
 
 import pandas as pd
 from analytics.track_record import BASELINE as TR_BASELINE
+from analytics.track_record import EXPLAIN_UNIT as TR_EXPLAIN_UNIT
 from analytics.track_record import MIN_PAIRED_DAYS as TR_MIN_PAIRED_DAYS
 from analytics.track_record import MODELS as TR_MODELS
 from analytics.track_record import PROJECT as TR_PROJECT
 from analytics.track_record import SUBJECT as TR_SUBJECT
+from analytics.track_record import SUBSETS as TR_SUBSETS
 from analytics.track_record import TARGET as TR_TARGET
 from da_fair_value.fundamental import FUNDAMENTAL_ZONES
 from fastapi import FastAPI, HTTPException, Query
@@ -274,7 +276,13 @@ from .schemas import (
     TrackRecordBacktest,
     TrackRecordDay,
     TrackRecordDays,
+    TrackRecordExplain,
+    TrackRecordExplainHour,
+    TrackRecordExplainModel,
     TrackRecordFanHour,
+    TrackRecordImportance,
+    TrackRecordImportanceRow,
+    TrackRecordImportanceSubset,
     TrackRecordLatest,
     TrackRecordLatestModel,
     TrackRecordLive,
@@ -2270,6 +2278,157 @@ def track_record_latest():
             )
         )
     return TrackRecordLatest(built_at=_meta_val("refreshed_at_track_record"), models=out)
+
+
+TR_DEFAULT_EXPLAIN_MODEL = "gbm_wx_q_cal"
+
+
+def _tr_pick_model(model: str | None, available: list[str]) -> str | None:
+    """Explicit model (404 if not a desk model), else the headline model, else the first
+    model in desk order that has data, else None."""
+    if model is not None:
+        if model not in TR_MODELS:
+            raise HTTPException(
+                status_code=404, detail=f"unknown model {model!r}; known: {', '.join(TR_MODELS)}"
+            )
+        return model
+    if TR_DEFAULT_EXPLAIN_MODEL in available:
+        return TR_DEFAULT_EXPLAIN_MODEL
+    return available[0] if available else None
+
+
+@app.get("/api/track-record/explain", response_model=TrackRecordExplain)
+def track_record_explain(
+    model: str | None = Query(
+        None, description="desk model; default gbm_wx_q_cal, else the first with an explanation"
+    ),
+    day: str | None = Query(
+        None, description="delivery day YYYY-MM-DD; default the latest explained"
+    ),
+):
+    """Why one issued forecast is what it is: the base term and one contribution per feature
+    family, per hour, read from ``track_record_explain`` (never computed here).
+
+    200 with an empty payload when nothing is explained (the normal state before the first
+    explained live issue, and on a database that predates the table); 404 for a model that is
+    not a desk model or a day that model has no explanation for. When a day has been issued
+    more than once the latest issue is served.
+    """
+    av = db.query(
+        "SELECT model, delivery_day FROM track_record_explain GROUP BY model, delivery_day"
+    )
+    by_model: dict[str, list[str]] = {}
+    for r in av.itertuples(index=False):
+        by_model.setdefault(str(r.model), []).append(str(pd.Timestamp(r.delivery_day).date()))
+    order = [m for m in TR_MODELS if m in by_model]
+    available = [
+        TrackRecordExplainModel(model=m, days=sorted(by_model[m], reverse=True)) for m in order
+    ]
+    chosen = _tr_pick_model(model, order)
+    empty = TrackRecordExplain(
+        built_at=_meta_val("refreshed_at_track_record"),
+        unit=TR_EXPLAIN_UNIT,
+        model=chosen,
+        day=None,
+        issued_at=None,
+        families=[],
+        hours=[],
+        available=available,
+    )
+    days = sorted(by_model.get(chosen, []), reverse=True) if chosen else []
+    if day is not None and day not in days:
+        raise HTTPException(
+            status_code=404,
+            detail=f"no explanation of {chosen!r} for {day!r}; days: {', '.join(days) or 'none'}",
+        )
+    if not days:
+        return empty
+    use = day or days[0]
+    df = db.query(
+        "SELECT issued_at, ts_utc, family, family_idx, eur FROM track_record_explain "
+        "WHERE model = ? AND delivery_day = ? "
+        "QUALIFY issued_at = max(issued_at) OVER () ORDER BY ts_utc, family_idx",
+        [chosen, use],
+    )
+    if df.empty:  # pragma: no cover - the availability query just saw this day
+        return empty
+    fams = [
+        str(f)
+        for f in df.loc[df["family_idx"] >= 0, ["family", "family_idx"]]
+        .drop_duplicates()
+        .sort_values("family_idx")["family"]
+    ]
+    hours = []
+    for ts, g in df.groupby("ts_utc", sort=True):
+        by = dict(zip(g["family"], g["eur"], strict=True))
+        base = float(by["base"])
+        contrib = [float(by[f]) for f in fams]
+        hours.append(
+            TrackRecordExplainHour(
+                ts_utc=str(ts), base=base, contrib=contrib, forecast=base + sum(contrib)
+            )
+        )
+    return empty.model_copy(
+        update={
+            "day": use,
+            "issued_at": str(df["issued_at"].iloc[0]),
+            "families": fams,
+            "hours": hours,
+        }
+    )
+
+
+@app.get("/api/track-record/importance", response_model=TrackRecordImportance)
+def track_record_importance(
+    model: str | None = Query(
+        None,
+        description="desk model; default gbm_wx_q_cal, else the first with an importance table",
+    ),
+):
+    """Which families moved the forecast, on average, over the latest backtest run: mean
+    absolute and mean signed contribution per family, for each day subset (all, working,
+    saturday, sunday, holiday, bridge, next_to_holiday, spike, negative, one per delivery
+    year), with the number of hours behind it. 200 with an empty payload when none is stored.
+    """
+    df = db.query(
+        "SELECT model, subset, family, family_idx, mean_abs_eur, mean_eur, n_hours "
+        "FROM track_record_importance ORDER BY model, family_idx"
+    )
+    order = [m for m in TR_MODELS if m in set(df["model"])] if not df.empty else []
+    chosen = _tr_pick_model(model, order)
+    subsets: list[TrackRecordImportanceSubset] = []
+    fams: list[str] = []
+    if chosen in order:
+        own = df[df["model"] == chosen]
+        fams = [str(f) for f in own.drop_duplicates("family").sort_values("family_idx")["family"]]
+        names = set(own["subset"])
+        years = sorted(n for n in names if n not in TR_SUBSETS)
+        for name in (*TR_SUBSETS, *years):
+            part = own[own["subset"] == name].sort_values("family_idx")
+            if part.empty:
+                continue
+            subsets.append(
+                TrackRecordImportanceSubset(
+                    subset=name,
+                    n_hours=int(part["n_hours"].max()),
+                    rows=[
+                        TrackRecordImportanceRow(
+                            family=str(r.family),
+                            mean_abs_eur=float(r.mean_abs_eur),
+                            mean_eur=float(r.mean_eur),
+                        )
+                        for r in part.itertuples(index=False)
+                    ],
+                )
+            )
+    return TrackRecordImportance(
+        built_at=_meta_val("refreshed_at_track_record"),
+        unit=TR_EXPLAIN_UNIT,
+        model=chosen,
+        families=fams,
+        subsets=subsets,
+        available=order,
+    )
 
 
 @app.get("/api/hedge", response_model=HedgeResponse)

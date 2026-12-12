@@ -34,6 +34,7 @@ import {
   pairedText,
 } from '@/lib/trackRecord'
 import { cn, fmt, fmtPct } from '@/lib/utils'
+import { WhyThisForecast } from '@/components/track/WhyThisForecast'
 
 export const Route = createFileRoute('/track-record')({
   component: TrackRecordPage,
@@ -88,6 +89,7 @@ function TrackRecordPage() {
               loading={latest.isLoading}
               error={latest.error}
             />
+            <WhyThisForecast />
             <MetricsTable s={s} />
             <CumulativeCrps s={s} />
             <BacktestYears s={s} />
