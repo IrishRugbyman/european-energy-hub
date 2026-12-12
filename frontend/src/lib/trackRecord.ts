@@ -38,6 +38,22 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
     label: 'LightGBM + weather + German calendar (challenger)',
     desc: "Gradient-boosted trees on the same inputs, target and error construction as the calendar weather model, with monotone constraints (price rises with residual load, falls with wind and solar). Backtest CRPS 12.66 vs 13.36 (-5.3%, Diebold-Mariano p = 0.0008), mostly on price spikes (-13%) and negative-price hours (-27%). Issued at 10:50 from 2026-12-12 as a challenger: it failed the gate's holiday clause (holidays, bridges and days next to a holiday: 13.22 vs 12.77, not significant), so it is not the headline model.",
   },
+  gbm_wx_q: {
+    label: 'LightGBM direct quantiles (backtest only)',
+    desc: 'LightGBM fitted on the quantile loss at seven levels (1 to 99%), interpolated to 21, instead of a point forecast plus a pool of past errors. Same inputs as the LightGBM model, without monotone constraints (LightGBM refuses them with this loss). Sharp but far too narrow before calibration: the 80% band holds 67% of hours.',
+  },
+  stack_wx: {
+    label: 'Stack: ridge + LightGBM (backtest only)',
+    desc: "Per quantile level, a blend of the calendar weather model and the LightGBM model, with the weight that gave the lowest pinball loss over the previous 365 days (only days before the one forecast). Beats both components, but no better than the calibrated LightGBM model.",
+  },
+  fund_wx_h: {
+    label: 'Fundamental + weather + calendar, holidays own type (backtest only)',
+    desc: "The calendar weather model with public holidays as their own day type (an hourly deviation from the Sunday profile) and a lag on the previous holiday. No gain: 13.37 vs 13.36 overall, and worse on holidays.",
+  },
+  gbm_wx_h: {
+    label: 'LightGBM, holidays own type (backtest only)',
+    desc: 'The LightGBM model with the same holiday type. No significant gain (12.64 vs 12.66, p = 0.22); still behind the plain weather model on public holidays.',
+  },
   fund_wx: {
     label: 'Fundamental + weather',
     desc: "Issued 10:50 Berlin, before the 12:00 auction: the causal model plus German wind and solar output derived from ECMWF weather forecasts already published at issue, and the delivery day's ENTSO-E load forecast as first seen (published about 10:30).",
@@ -66,6 +82,10 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
     label: 'LightGBM + weather + calendar, calibrated (backtest only)',
     desc: 'The LightGBM model with the same calibration. Backtest only.',
   },
+  gbm_wx_q_cal: {
+    label: 'LightGBM direct quantiles, calibrated (backtest only)',
+    desc: 'The direct-quantile model with the same calibration: the best backtest score (CRPS 11.48 vs 13.40 for the weather model, -14%) and the first model to pass every clause of the promotion gate, holidays included. Its far tails stay too narrow (the 1-99% band holds 90% of hours) and it is not issued live: the desk does not yet compute calibration maps live.',
+  },
   fund_d1fc_cal: {
     label: 'Fundamental + D+1 forecasts, calibrated (backtest only)',
     desc: 'The D+1-forecast model with the same calibration. Backtest only: not yet issued live.',
@@ -87,6 +107,11 @@ export const MODEL_COLORS: Record<string, string> = {
   fund_wx_dt_cal: 'hsl(265 75% 72%)',
   gbm_wx: 'hsl(345 80% 60%)',
   gbm_wx_cal: 'hsl(345 80% 75%)',
+  gbm_wx_q: 'hsl(15 85% 58%)',
+  gbm_wx_q_cal: 'hsl(15 85% 74%)',
+  stack_wx: 'hsl(170 65% 48%)',
+  fund_wx_h: 'hsl(250 50% 70%)',
+  gbm_wx_h: 'hsl(330 55% 70%)',
   fund_d1fc: 'hsl(142 70% 55%)',
   fund_causal_cal: 'hsl(200 80% 75%)',
   fund_wx_cal: 'hsl(280 65% 78%)',
