@@ -1844,32 +1844,20 @@ def test_spreads_signal_posture(client):
     r = client.get("/api/spreads/signal-posture")
     assert r.status_code == 200
     data = r.json()
-    assert "zones" in data
-    assert "n_fade" in data
-    assert "n_trend" in data
-    assert "n_neutral" in data
     assert isinstance(data["systematic"], bool)
     assert len(data["zones"]) >= 2
     for z in data["zones"]:
-        assert "zone" in z
-        assert "posture" in z
-        assert "posture_detail" in z
-        assert "is_drought" in z
         assert z["zone"] in ("DE-LU", "FR", "NL", "IT-NORD", "BE")
-    # postures must be valid values
-    valid_postures = {
-        "STRONG FADE (SHORT)",
-        "STRONG FADE (LONG)",
-        "WEAK FADE (SHORT)",
-        "WEAK FADE (LONG)",
-        "TREND",
-        "NEUTRAL",
-    }
-    for z in data["zones"]:
-        assert z["posture"] in valid_postures, f"Unknown posture: {z['posture']}"
-    # drought and fade counts must add up to total zones
-    total = data["n_fade"] + data["n_trend"] + data["n_neutral"]
-    assert total == len(data["zones"])
+        # The reading follows the z-score alone, whatever the wind. Served z is rounded to 2 dp,
+        # so a value sitting on a cut-off could round either way.
+        size = abs(z["zscore"])
+        if min(abs(size - 0.5), abs(size - 1.0)) > 0.005:
+            side = "RICH" if z["zscore"] > 0 else "CHEAP"
+            expected = "FAIR" if size < 0.5 else f"{'STRONG' if size >= 1.0 else 'MILD'} {side}"
+            assert z["reading"] == expected, z
+        # No trading fields: the proxy Sharpe and its hindsight-picked k left the payload.
+        assert not {"posture", "best_k", "best_sharpe_net"} & set(z)
+    assert data["n_rich"] + data["n_cheap"] + data["n_fair"] == len(data["zones"])
 
 
 def test_gas_storage_analogs(client):

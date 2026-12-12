@@ -1268,6 +1268,7 @@ function SpreadsDashboard() {
 
           {tab === 'model' && (
             <>
+              <SignalProxyNote />
               <FundamentalModelSection window={window} />
               <NonlinearModelSection />
               <EnrichedModelSection />
@@ -1281,6 +1282,7 @@ function SpreadsDashboard() {
 
           {tab === 'validation' && (
             <>
+              <SignalProxyNote />
               <NonlinearBacktestSection />
               <NonlinearCostRobustnessSection />
               <NonlinearEdgeByZoneSection />
@@ -1292,6 +1294,7 @@ function SpreadsDashboard() {
 
           {tab === 'portfolio' && (
             <>
+              <SignalProxyNote />
               <SignalPostureSection />
               <PortfolioSection />
               <ZoneSignalCorrelationSection />
@@ -1332,23 +1335,47 @@ function StatChip({ label, value, color }: { label: string; value: string; color
   )
 }
 
+/** Shown above every tab that reports a Sharpe or P&L of the residual signal. */
+function SignalProxyNote() {
+  return (
+    <div
+      role="note"
+      className="mb-4 px-3 py-2 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs leading-relaxed text-foreground"
+    >
+      <span className="font-semibold text-amber-300">These are signal tests, not trading results. </span>
+      Every Sharpe and P&L of the residual signal on this tab multiplies yesterday's signal by today's change in the
+      day-ahead price. Nobody can earn that change: each delivery day is a separate product, so the day-ahead index
+      cannot be bought one day and sold the next. The figures rank models against each other and say nothing about
+      what a desk could make.
+    </div>
+  )
+}
+
+function readingColor(reading: string): string {
+  if (reading === 'STRONG RICH') return '#fb923c'
+  if (reading === 'MILD RICH') return '#fdba74'
+  if (reading === 'STRONG CHEAP') return '#38bdf8'
+  if (reading === 'MILD CHEAP') return '#7dd3fc'
+  return '#94a3b8'
+}
+
 // ---------- Fundamental Value Model ----------------------------------------
 
 const FUNDAMENTAL_ZONES = ['DE-LU', 'FR', 'NL', 'IT-NORD', 'BE'] as const
 type FundZone = typeof FUNDAMENTAL_ZONES[number]
 
 function zscoreColor(z: number): string {
-  if (z > 2)   return '#f87171'  // overbought red
+  if (z > 2)   return '#f87171'  // far above the model
   if (z > 1)   return '#fb923c'
-  if (z < -2)  return '#4ade80'  // oversold green
+  if (z < -2)  return '#4ade80'  // far below the model
   if (z < -1)  return '#86efac'
   return '#94a3b8'               // neutral grey
 }
 
 function zscoreLabel(z: number): string {
-  if (z > 2)  return 'overbought'
+  if (z > 2)  return 'far above'
   if (z > 1)  return 'elevated'
-  if (z < -2) return 'oversold'
+  if (z < -2) return 'far below'
   if (z < -1) return 'depressed'
   return 'neutral'
 }
@@ -1403,8 +1430,8 @@ function SignalSnapshotPanel({
         })}
       </div>
       <p className="text-[9px] text-muted-foreground mt-2">
-        Positive z-score (overbought): actual price above OLS fundamental value. Negative (oversold): below.
-        Signal reverts to zero on average - basis for a mean-reversion strategy.
+        Positive z-score: actual price above OLS fundamental value. Negative: below.
+        The residual reverts to zero on average, which is the premise the Validation tab tests.
       </p>
     </div>
   )
@@ -1964,8 +1991,8 @@ function NonlinearModelSection() {
             and a TTF×wind interaction. Evaluation is strictly walk-forward: both models are refit daily on all prior
             data and predict the next day, so the comparison is out-of-sample. The gain concentrates in the low-wind
             regime, where scarcity pricing turns convex and the linear model systematically under-prices the drought
-            premium the wind-price analysis above surfaces. This is the empirical case that nonlinear ML adds capturable
-            alpha, not just in-sample fit.
+            premium the wind-price analysis above surfaces. This measures forecast fit only; the Validation tab
+            tests whether the better fit also gives a better signal.
           </p>
         </div>
       )}
@@ -2095,8 +2122,8 @@ function GbmModelSection() {
             its own nonlinearity from the six raw factors, so this is the honest test of whether flexibility beats
             the one-coefficient hinge.{' '}
             {(data.gbm.sharpe_net ?? -9) < (data.hinge.sharpe_net ?? 9)
-              ? `On ${data.zone} it does not: the GBM's tradeable Sharpe (${fmt(data.gbm.sharpe_net)}) trails the hinge OLS (${fmt(data.hinge.sharpe_net)}), and its RMSE is no better${(data.gbm.rmse_overall ?? 0) > (data.hinge.rmse_overall ?? 1e9) ? '' : ' on fit either'}. The extra flexibility fits in-sample noise that does not survive out-of-sample — the parsimonious, interpretable hinge wins. Residual demand dominates the importance, but (as the enriched-design panel shows) that information tightens fit while absorbing the mean-reverting residual the fade trades.`
-              : `On ${data.zone} the GBM edges the hinge on tradeable Sharpe (${fmt(data.gbm.sharpe_net)} vs ${fmt(data.hinge.sharpe_net)}) — here the nonlinear interactions it captures carry capturable signal.`}
+              ? `On ${data.zone} it does not: the GBM's proxy Sharpe (${fmt(data.gbm.sharpe_net)}) trails the hinge OLS (${fmt(data.hinge.sharpe_net)}), and its RMSE is no better${(data.gbm.rmse_overall ?? 0) > (data.hinge.rmse_overall ?? 1e9) ? '' : ' on fit either'}. The extra flexibility fits in-sample noise that does not survive out-of-sample, so the parsimonious, interpretable hinge wins. Residual demand dominates the importance, but (as the enriched-design panel shows) that information tightens fit while absorbing the mean-reverting residual the fade trades.`
+              : `On ${data.zone} the GBM edges the hinge on proxy Sharpe (${fmt(data.gbm.sharpe_net)} vs ${fmt(data.hinge.sharpe_net)}): here the nonlinear interactions it captures carry signal.`}
           </p>
         </div>
       )}
@@ -2125,7 +2152,7 @@ function EnrichedModelSection() {
       <div className="flex items-center gap-3 mb-3">
         <h2 className="text-sm font-semibold text-foreground">Do More Factors Help? Residual Demand + ΔTTF</h2>
         <span className="text-xs text-muted-foreground hidden sm:inline">
-          Tighter fair value vs tradeable alpha
+          Tighter fair value vs signal quality
         </span>
         <div className="ml-auto flex gap-1">
           {FUNDAMENTAL_ZONES.map((z) => (
@@ -2165,7 +2192,7 @@ function EnrichedModelSection() {
               </p>
             </div>
             <div className="bg-muted/20 rounded-lg px-3 py-2">
-              <p className="text-[10px] text-muted-foreground mb-0.5">Tradeable Sharpe (base → enr)</p>
+              <p className="text-[10px] text-muted-foreground mb-0.5">Proxy Sharpe (base → enr)</p>
               <p className="text-sm font-semibold text-foreground">
                 {fmt(data.baseline.sharpe_net)} → {fmt(data.enriched.sharpe_net)}
               </p>
@@ -2212,9 +2239,9 @@ function EnrichedModelSection() {
             walk-forward and the residual is faded net of cost, so RMSE and Sharpe are the same OOS metrics as
             the rest of the arc.{' '}
             {(data.improvement.rmse_pct ?? 0) > 0 && (data.improvement.sharpe_delta ?? 0) < 0
-              ? `On ${data.zone} the honest verdict splits: the factors tighten the fair value (RMSE ${fmtPct(data.improvement.rmse_pct)}) but the tradeable Sharpe falls (${fmtDelta(data.improvement.sharpe_delta)}). A tighter fair value absorbs part of the mean-reverting deviation the fade trades — better fit is not better signal. The new coefficients are ${(data.coef.residual_demand_gw.cv ?? 1) < 0.5 ? 'stable' : 'unstable'}, so this is a real effect, not overfitting noise.`
+              ? `On ${data.zone} the honest verdict splits: the factors tighten the fair value (RMSE ${fmtPct(data.improvement.rmse_pct)}) but the proxy Sharpe falls (${fmtDelta(data.improvement.sharpe_delta)}). A tighter fair value absorbs part of the mean-reverting deviation the signal relies on: better fit is not better signal. The new coefficients are ${(data.coef.residual_demand_gw.cv ?? 1) < 0.5 ? 'stable' : 'unstable'}, so this is a real effect, not overfitting noise.`
               : (data.improvement.sharpe_delta ?? 0) >= 0
-                ? `On ${data.zone} the enrichment helps both fit and tradeable Sharpe (${fmtDelta(data.improvement.sharpe_delta)}) — the added factors carry information the fade can use.`
+                ? `On ${data.zone} the enrichment helps both fit and proxy Sharpe (${fmtDelta(data.improvement.sharpe_delta)}): the added factors carry information the signal can use.`
                 : `On ${data.zone} the enrichment does not clearly improve fit or signal; the added factors do not earn their place here.`}
           </p>
         </div>
@@ -2250,10 +2277,10 @@ function NuclearWindInteractionSection() {
       return `${data.zone} has negligible nuclear output in the OOS window — the interaction term is zero by construction. This is the expected result: the nuclear * wind channel is physically absent here.`
     }
     if (data.justified && (data.improvement.sharpe_delta ?? 0) > 0) {
-      return `On ${data.zone} the interaction is AIC-justified (ΔAIC ${data.aic_delta_mean.toFixed(1)}) and improves tradeable Sharpe by ${fmtDelta(data.improvement.sharpe_delta)}. When both nuclear output and wind penetration are high, prices fall more than the additive enriched model predicts — the interaction captures that super-additive supply crash.`
+      return `On ${data.zone} the interaction is AIC-justified (ΔAIC ${data.aic_delta_mean.toFixed(1)}) and improves proxy Sharpe by ${fmtDelta(data.improvement.sharpe_delta)}. When both nuclear output and wind penetration are high, prices fall more than the additive enriched model predicts: the interaction captures that super-additive supply crash.`
     }
     if (data.justified && (data.improvement.sharpe_delta ?? 0) <= 0) {
-      return `On ${data.zone} the interaction is AIC-justified (ΔAIC ${data.aic_delta_mean.toFixed(1)}) but the tradeable Sharpe falls (${fmtDelta(data.improvement.sharpe_delta)}). A tighter fair value absorbs the mean-reverting residual the fade trades — the interaction earns its place in the regression but not in the signal.`
+      return `On ${data.zone} the interaction is AIC-justified (ΔAIC ${data.aic_delta_mean.toFixed(1)}) but the proxy Sharpe falls (${fmtDelta(data.improvement.sharpe_delta)}). A tighter fair value absorbs the mean-reverting residual the signal relies on: the interaction earns its place in the regression but not in the signal.`
     }
     return `On ${data.zone} the interaction does not clear the AIC threshold (ΔAIC ${data.aic_delta_mean.toFixed(1)} — needs < −2). The enriched model without the interaction is the right canonical choice here.`
   }
@@ -2299,7 +2326,7 @@ function NuclearWindInteractionSection() {
               </p>
             </div>
             <div className="bg-muted/20 rounded-lg px-3 py-2">
-              <p className="text-[10px] text-muted-foreground mb-0.5">Tradeable Sharpe (enr → enr+int)</p>
+              <p className="text-[10px] text-muted-foreground mb-0.5">Proxy Sharpe (enr → enr+int)</p>
               <p className="text-sm font-semibold text-foreground">
                 {fmt(data.enriched.sharpe_net)} → {fmt(data.interaction.sharpe_net)}
               </p>
@@ -2402,7 +2429,7 @@ function NonlinearBacktestSection() {
   return (
     <div className="bg-card border border-border rounded-lg p-4 mb-4">
       <div className="flex items-center gap-3 mb-3">
-        <h2 className="text-sm font-semibold text-foreground">Does the Nonlinear Edge Trade?</h2>
+        <h2 className="text-sm font-semibold text-foreground">Does the Nonlinear Model Give a Better Signal?</h2>
         <span className="text-xs text-muted-foreground hidden sm:inline">
           Walk-forward P&L: fade each model's OOS residual
         </span>
@@ -2472,8 +2499,8 @@ function NonlinearBacktestSection() {
               <span className="font-semibold text-amber-300">Look-ahead premium: </span>
               <span className="text-foreground">
                 using realised generation (peeking at the delivery day) the nonlinear gross Sharpe is{' '}
-                {fmtSharpe(data.lookahead.actual_nonlinear_sharpe)}; on the day-ahead forecast a desk can actually
-                trade it is {fmtSharpe(data.lookahead.forecast_nonlinear_sharpe)}. The gap of{' '}
+                {fmtSharpe(data.lookahead.actual_nonlinear_sharpe)}; on the day-ahead forecast, the only input
+                known at gate closure, it is {fmtSharpe(data.lookahead.forecast_nonlinear_sharpe)}. The gap of{' '}
                 <span className="text-amber-300 font-semibold">{fmtDelta(data.lookahead.premium_sharpe)}</span> Sharpe
                 was hindsight. The headline figures here are the honest, forecast-based numbers.
               </span>
@@ -2705,8 +2732,8 @@ function NonlinearCostRobustnessSection() {
             the cost at which the nonlinear edge over linear falls to zero — &quot;never&quot; means it survives the full
             grid up to {maxCost != null ? maxCost.toFixed(2) : '--'} €/MWh.
             {data.avg_turnover_nonlinear <= data.avg_turnover_linear
-              ? ` On ${data.zone} the nonlinear signal trades no more than the linear one (${data.avg_turnover_nonlinear.toFixed(2)} vs ${data.avg_turnover_linear.toFixed(2)} daily turnover), so its gross edge is preserved net of costs — the alpha is genuinely capturable, not an artefact of frictionless accounting.`
-              : ` On ${data.zone} the nonlinear signal trades more (${data.avg_turnover_nonlinear.toFixed(2)} vs ${data.avg_turnover_linear.toFixed(2)} daily turnover), so costs erode its edge faster — the break-even cost is where it stops paying.`}
+              ? ` On ${data.zone} the nonlinear signal trades no more than the linear one (${data.avg_turnover_nonlinear.toFixed(2)} vs ${data.avg_turnover_linear.toFixed(2)} daily turnover), so charging turnover does not change the gap between the two models.`
+              : ` On ${data.zone} the nonlinear signal trades more (${data.avg_turnover_nonlinear.toFixed(2)} vs ${data.avg_turnover_linear.toFixed(2)} daily turnover), so costs weigh more on it than on the linear one.`}
           </p>
         </div>
       )}
@@ -2892,7 +2919,7 @@ function NonlinearEdgeByZoneSection() {
           </div>
 
           <p className="text-[10px] text-muted-foreground/70 leading-relaxed">
-            The whole nonlinear case rests on one mechanism: the hinge basis adds alpha <em>because</em> it prices the
+            The whole nonlinear case rests on one mechanism: the hinge basis improves the signal <em>because</em> it prices the
             low-wind scarcity premium, so the edge should grow with wind penetration. Each point is one bidding zone;
             the y-axis is its out-of-sample Sharpe edge (nonlinear − linear, same walk-forward and accounting as the
             backtests above), the x-axis its mean day-ahead-forecast wind share over the evaluation window. The line
@@ -3079,7 +3106,7 @@ function RegimeAwareSection() {
               : 'realised generation'}; walk-forward refit, accounting and the {data.cost.toFixed(2)} €/MWh·u
             round-trip cost match the P43/P44 books. {data.recovers_drought
               ? `On ${data.zone} the regime-aware book's drought Sharpe (${fmtSharpe(data.regime_aware.sharpe_sub_knot)}) beats both fade books while the normal-wind edge (${fmtSharpe(data.regime_aware.sharpe_normal)}) is preserved — conditioning on the regime recovers the drought loss.`
-              : `Honest verdict: on ${data.zone} the flip does NOT add alpha. Once look-ahead is removed (forecast features) and drought is defined zone-relatively, the nonlinear fade's drought Sharpe is already ${fmtSharpe(data.nonlinear.sharpe_sub_knot)} — not the deep loss the realised-generation version showed — so the momentum override (${fmtSharpe(data.regime_aware.sharpe_sub_knot)}) only adds variance. The original drought "loss" was largely a look-ahead and denominator artefact.`}
+              : `Honest verdict: on ${data.zone} the momentum switch does not improve the signal. Once look-ahead is removed (forecast features) and drought is defined zone-relatively, the nonlinear fade's drought Sharpe is already ${fmtSharpe(data.nonlinear.sharpe_sub_knot)}, not the deep loss the realised-generation version showed, against ${fmtSharpe(data.regime_aware.sharpe_sub_knot)} with the momentum override. The daily reading on the Portfolio & Signal tab therefore uses no drought switch. The original drought "loss" was largely a look-ahead and denominator artefact.`}
           </p>
         </div>
       )}
@@ -3189,7 +3216,7 @@ function ResidualMeanReversionSection() {
             and the variance-scaling Hurst exponent confirms anti-persistence (H ≪ 0.5). A zone is flagged only when all
             three agree. Note: the rescaled-range (R/S) Hurst is deliberately not used — on these short, fast-reverting
             series it is badly upward-biased (reads ~0.7-0.9, spuriously "trending"); variance-scaling agrees with the
-            other two. The short half-life is exactly why a daily-rebalanced contrarian fade is the right structure.
+            other two. The short half-life means the signal fades within days, so it is tested day by day.
           </p>
         </div>
       )}
@@ -3222,7 +3249,7 @@ function HoldingPeriodSection() {
   return (
     <div className="bg-card border border-border rounded-lg p-4 mb-4">
       <div className="flex items-center gap-3 mb-3">
-        <h2 className="text-sm font-semibold text-foreground">Holding Period Sensitivity: Does Longer = Better?</h2>
+        <h2 className="text-sm font-semibold text-foreground">Holding Period Sensitivity</h2>
         <span className="text-xs text-muted-foreground hidden sm:inline">
           Net Sharpe vs k-day holding (annualized, EDGE_NET_COST / k per day)
         </span>
@@ -3257,14 +3284,16 @@ function HoldingPeriodSection() {
         <div className="space-y-4">
           {/* Headline */}
           <div className={`rounded-lg px-3 py-2 text-xs border ${data.best_k > 1 ? 'bg-amber-500/10 border-amber-500/30 text-amber-200' : 'bg-card/60 border-border text-muted-foreground'}`}>
-            Optimal holding period for {zone}: <strong>k = {data.best_k}</strong> days
+            Highest net Sharpe in this table for {zone}: <strong>k = {data.best_k}</strong> days
             {data.best_sharpe_net != null && (
-              <> — net Sharpe <strong>{fmtSh(data.best_sharpe_net)}</strong>
+              <>, at <strong>{fmtSh(data.best_sharpe_net)}</strong>
                 {data.best_k > 1 && (
                   <> vs <strong>{fmtSh(data.periods.find((p) => p.k === 1)?.sharpe_net)}</strong> at daily rebalancing</>
                 )}
               </>
             )}
+            . Not an optimal holding period: k is picked after seeing the results, and the Sharpes for
+            k &gt; 1 are overstated (see the note under the chart).
           </div>
 
           {/* Table */}
@@ -3290,7 +3319,7 @@ function HoldingPeriodSection() {
                       <td className="py-1 pr-2 font-mono text-foreground">
                         k={p.k}
                         {isBest && (
-                          <span className="ml-1 text-[9px] bg-primary/20 text-primary rounded px-1 py-0.5">best</span>
+                          <span className="ml-1 text-[9px] bg-primary/20 text-primary rounded px-1 py-0.5">highest</span>
                         )}
                       </td>
                       <td className="py-1 px-2 text-right font-mono" style={{ color: sharpeColor(p.sharpe_gross, maxGross) }}>
@@ -3349,13 +3378,11 @@ function HoldingPeriodSection() {
           </div>
 
           <p className="text-[10px] text-muted-foreground leading-relaxed">
-            The Sharpe curve peaks at k={data.best_k} because the signal identifies multi-day
-            overvaluation / undervaluation episodes that persist longer than the OU half-life suggests
-            for individual residuals. The half-life measures the <em>average</em> reversion speed;
-            individual episodes can last several times longer, so the cumulative signal over k days
-            still adds P&L even as daily turnover cost drops. For zones with slow-reverting nuclear
-            baseload (FR), the optimum shifts to higher k; for fast-reverting wind-heavy hubs
-            (NL, BE), the curve peaks earlier.
+            Read the rows for k &gt; 1 as an upper bound. Each one averages overlapping k-day price changes and
+            then annualises them as if the days were independent, which understates the risk more and more as k
+            grows. Marking the same positions day by day instead (checked on 2026-12-12) removes most of the gain
+            from holding longer: k=1 is then the best row for FR, NL and BE, and FR at k=10 drops from 6.16 to
+            2.28. The k=1 row is not affected.
           </p>
         </div>
       )}
@@ -3370,32 +3397,12 @@ function SignalPostureSection() {
     staleTime: 5 * 60 * 1000,
   })
 
-  const postureColor = (posture: string) => {
-    if (posture.includes('STRONG FADE')) return '#4ade80'
-    if (posture.includes('WEAK FADE')) return '#86efac'
-    if (posture === 'TREND') return '#fb923c'
-    return '#64748b'
-  }
-
-  const postureLabel = (posture: string) => {
-    if (posture.includes('SHORT')) return 'FADE SHORT'
-    if (posture.includes('LONG')) return 'FADE LONG'
-    if (posture === 'TREND') return 'TREND'
-    return 'NEUTRAL'
-  }
-
-  const postureStrength = (posture: string) => {
-    if (posture.includes('STRONG')) return 'strong'
-    if (posture.includes('WEAK')) return 'half'
-    return ''
-  }
-
   return (
     <div className="bg-card border border-border rounded-lg p-4 mb-4">
       <div className="flex items-center gap-3 mb-3">
-        <h2 className="text-sm font-semibold text-foreground">Today's Signal Posture</h2>
+        <h2 className="text-sm font-semibold text-foreground">Today's Fair-Value Reading</h2>
         <span className="text-xs text-muted-foreground">
-          Fundamental z-score + wind regime + holding-period synthesis
+          Is the day-ahead price above or below the model, by zone
         </span>
         {data?.as_of && (
           <span className="ml-auto text-xs text-muted-foreground">as of {data.as_of}</span>
@@ -3404,7 +3411,7 @@ function SignalPostureSection() {
 
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="signal" />
 
-      {isLoading && <p className="text-xs text-muted-foreground">Computing posture...</p>}
+      {isLoading && <p className="text-xs text-muted-foreground">Loading readings...</p>}
 
       {data && (
         <>
@@ -3415,65 +3422,49 @@ function SignalPostureSection() {
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 mb-3">
-            {data.zones.map((z: ZonePostureRow) => (
-              <div
-                key={z.zone}
-                className="rounded border border-border bg-background/50 p-3 flex flex-col gap-1"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground">{z.zone}</span>
-                  <span
-                    className="text-xs font-bold px-1.5 py-0.5 rounded"
-                    style={{
-                      color: postureColor(z.posture),
-                      backgroundColor: postureColor(z.posture) + '1a',
-                    }}
-                  >
-                    {postureLabel(z.posture)}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  {z.zscore != null && (
-                    <span style={{ color: postureColor(z.posture) }}>z {z.zscore > 0 ? '+' : ''}{z.zscore}</span>
-                  )}
-                  {z.pct_rank_1yr != null && (
-                    <span>{z.pct_rank_1yr}th pct</span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  {z.wind_today != null && (
+            {data.zones.map((z: ZonePostureRow) => {
+              const color = readingColor(z.reading)
+              return (
+                <div
+                  key={z.zone}
+                  className="rounded border border-border bg-background/50 p-3 flex flex-col gap-1"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <span className="text-xs font-semibold text-foreground whitespace-nowrap">{z.zone}</span>
                     <span
-                      style={{ color: z.is_drought ? '#fb923c' : '#64748b' }}
+                      className="text-xs font-bold px-1.5 py-0.5 rounded whitespace-nowrap"
+                      style={{ color, backgroundColor: color + '1a' }}
+                      title={z.reading_detail}
                     >
-                      {z.is_drought ? 'drought' : 'wind'} {z.wind_today}%
+                      {z.reading}
                     </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    {z.zscore != null && (
+                      <span style={{ color }}>z {z.zscore > 0 ? '+' : ''}{z.zscore.toFixed(2)}</span>
+                    )}
+                    {z.pct_rank_1yr != null && <span>p{z.pct_rank_1yr} (1yr)</span>}
+                  </div>
+
+                  {z.wind_today != null && (
+                    <div className="text-xs text-muted-foreground">wind {z.wind_today}% of load</div>
                   )}
-                  {postureStrength(z.posture) && (
-                    <span className="text-muted-foreground">{postureStrength(z.posture)} pos.</span>
+
+                  {z.caveat && (
+                    <div className="mt-1 text-xs text-amber-400 leading-tight">{z.caveat}</div>
                   )}
                 </div>
-
-                {z.best_k != null && z.best_sharpe_net != null && (
-                  <div className="text-xs text-muted-foreground">
-                    k={z.best_k}d, SR {z.best_sharpe_net.toFixed(2)}
-                  </div>
-                )}
-
-                {z.caveat && (
-                  <div className="mt-1 text-xs text-amber-400 leading-tight">{z.caveat}</div>
-                )}
-              </div>
-            ))}
+              )
+            })}
           </div>
 
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Posture rules: in drought regime (wind &lt; 8%), the mean-reversion fade loses its edge
-            (Phase 56 walk-forward) - the position flips to TREND (momentum). Outside drought, the
-            z-score drives a FADE (short when overbought, long when cheap): |z| &lt; 0.5 is noise (NEUTRAL),
-            0.5-1.0 is a half position (WEAK FADE), and |z| &ge; 1.0 is a full position (STRONG FADE).
-            Optimal holding period k is from the Phase 60 holding-period sensitivity sweep.
+            RICH means the day-ahead price is above the fair-value model, CHEAP means below it. |z| &lt; 0.5 is
+            normal noise (FAIR), 0.5 to 1.0 is MILD, and 1.0 or more is STRONG. The same rule applies at every wind
+            level: an earlier version switched to momentum when wind fell below 8% of load, but the regime test on
+            the Validation tab does not support that switch. These readings describe the model's residual. They are
+            not trade recommendations.
           </p>
         </>
       )}
@@ -3715,7 +3706,7 @@ function BacktestEquityChart({ equity }: { equity: BacktestEquityPoint[] }) {
 
   return (
     <div className="space-y-2">
-      <p className="text-xs text-muted-foreground font-medium">Cumulative P&L - fundamental mean-reversion strategy</p>
+      <p className="text-xs text-muted-foreground font-medium">Cumulative P&L - residual fade (signal-quality proxy)</p>
       <ResponsiveContainer width="100%" height={180}>
         <ComposedChart data={equity} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
@@ -3973,18 +3964,17 @@ function ZoneSignalCorrelationSection() {
           </div>
 
           <p className="text-[10px] text-muted-foreground/70 leading-relaxed">
-            The portfolio (P50-P52) combines 5 independent nonlinear fade signals, with ensemble
+            The portfolio (P50-P52) combines 5 zone signals, with ensemble
             Sharpe derived under the assumption of partial decorrelation. The average pairwise
             signal correlation measures how much of that diversification actually holds on any
             given 30-day window. A high concentration (today: {data.concentration_30d.toFixed(2)}) means
-            all zones are moving in the same direction simultaneously — a common-factor event
+            all zones are moving in the same direction simultaneously: a common-factor event
             (heat wave, cold snap, EU-wide gas supply shock) is driving prices above or below fair
             value in every market at once. In that regime the &lsquo;portfolio&rsquo; is effectively one
-            directional bet, not 5 independent positions, and appropriate position sizing should
-            reflect the lower effective number of independent trades.{' '}
+            signal, not 5 independent ones.{' '}
             {data.concentration_alert
-              ? `Current alert: 30d concentration of ${data.concentration_30d.toFixed(2)} exceeds the ${data.concentration_threshold} threshold. The five z-scores all sit between ${Math.min(...Object.values(data.current_zscores)).toFixed(2)} and ${Math.max(...Object.values(data.current_zscores)).toFixed(2)} — all positive, consistent with a common driver (heat wave / FR nuclear curtailment) inflating prices above fundamental fair value across zones. Effective number of independent trades ≈ ${(1 / data.concentration_30d).toFixed(1)}.`
-              : `Current concentration of ${data.concentration_30d.toFixed(2)} is below the ${data.concentration_threshold} threshold — genuine diversification across the 5 zones is in force.`}
+              ? `Current alert: 30d concentration of ${data.concentration_30d.toFixed(2)} exceeds the ${data.concentration_threshold} threshold. The five z-scores all sit between ${Math.min(...Object.values(data.current_zscores)).toFixed(2)} and ${Math.max(...Object.values(data.current_zscores)).toFixed(2)}, consistent with a common driver across zones. Effective number of independent signals ≈ ${(1 / data.concentration_30d).toFixed(1)}.`
+              : `Current concentration of ${data.concentration_30d.toFixed(2)} is below the ${data.concentration_threshold} threshold: the 5 zone signals are not all driven by one factor.`}
           </p>
         </div>
       )}
@@ -4387,7 +4377,7 @@ function LoadErrorFactorSection() {
               </p>
             </div>
             <div className="bg-muted/20 rounded-lg px-3 py-2">
-              <p className="text-[10px] text-muted-foreground mb-0.5">Tradeable Sharpe (enr → enr+load err)</p>
+              <p className="text-[10px] text-muted-foreground mb-0.5">Proxy Sharpe (enr → enr+load err)</p>
               <p className="text-sm font-semibold text-foreground">
                 {fmt(data.enriched.sharpe_net)} → {fmt(data.extended.sharpe_net)}
               </p>
@@ -4639,7 +4629,7 @@ function StorageFactorSection() {
               </p>
             </div>
             <div className="bg-muted/20 rounded-lg px-3 py-2">
-              <p className="text-[10px] text-muted-foreground mb-0.5">Tradeable Sharpe (enr → enr+storage)</p>
+              <p className="text-[10px] text-muted-foreground mb-0.5">Proxy Sharpe (enr → enr+storage)</p>
               <p className="text-sm font-semibold text-foreground">
                 {fmt(data.enriched.sharpe_net)} → {fmt(data.extended.sharpe_net)}
               </p>
@@ -4774,7 +4764,7 @@ function StorageFactorSection() {
             power prices that the TTF spot level does not fully reflect — especially in markets where
             gas is an indirect input through the nuclear fallback stack. Walk-forward AIC test:
             at each day t, the enriched 12-factor model and the extended 13-factor model
-            (+eu_storage_dev_pct) are both refit on [0..t−1] and compared on OOS RMSE, tradeable
+            (+eu_storage_dev_pct) are both refit on [0..t−1] and compared on OOS RMSE, proxy
             Sharpe, and AIC (conventional threshold ΔAIC &lt; −2). Storage deviation = EU fill% −
             the 5yr DOY average from energy_hub.duckdb.{' '}
             {verdictText()}

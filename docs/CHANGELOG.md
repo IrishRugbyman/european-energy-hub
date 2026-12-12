@@ -1,5 +1,29 @@
 # Energy Hub Changelog
 
+## 2026-12-12 - /spreads: retracted drought rule removed, signal no longer worded as a trade
+
+- "Today's Signal Posture" is now "Today's Fair-Value Reading": RICH / CHEAP (MILD from |z| 0.5,
+  STRONG from 1.0) or FAIR. The switch to TREND below 8% wind is gone. Phase 47 had retracted it
+  and Phase 64 brought it back, citing a "Phase 56 walk-forward" that is not in this log. On today's refit
+  the momentum override has a lower low-wind Sharpe than the plain fade in all five zones (DE-LU
+  -1.22 vs 1.32, FR 3.94 vs 6.76, NL -0.56 vs 1.96, IT-NORD -0.57 vs 1.46, BE -0.02 vs 2.83).
+  IT-NORD, at 0.1% wind, goes from TREND to FAIR; the other four keep the same side and strength.
+- `/api/spreads/signal-posture`: `posture`, `posture_detail`, `is_drought`, `best_k`,
+  `best_sharpe_net`, `n_fade`, `n_trend`, `n_neutral` replaced by `reading`, `reading_detail`,
+  `n_rich`, `n_cheap`, `n_fair`. The "zones aligned" note now needs four zones on the same side;
+  it used to add up fades in opposite directions.
+- A note above the three tabs that report a Sharpe says they are signal tests: the day-ahead
+  index cannot be held from one delivery day to the next. "Tradeable Sharpe" is now "proxy
+  Sharpe", and the "capturable alpha" claims are gone. README carries the same note and what no
+  longer holds on the current window (linear ahead in 4 of 5 zones, r with wind -0.55, was +0.88).
+- Holding-period table: the Sharpes for k > 1 annualise overlapping k-day returns as if the days
+  were independent. Marked daily (k staggered sub-books): FR k=10 6.16 -> 2.28, IT-NORD k=10
+  6.02 -> 2.11, BE k=10 4.38 -> 1.44, NL k=10 3.82 -> 1.53, DE-LU k=5 3.41 -> 1.87; k=1 is then the
+  best row for FR, NL and BE. The page says so; the table itself is not recomputed yet (ROADMAP
+  Phase 90).
+- Checks: 22 model tables compared on one snapshot, only `frozen_signal_posture` differs; backend
+  343 tests, frontend 207; replayed on the live site at desktop and phone width.
+
 ## 2026-12-12 - /track-record: the blend is the headline model
 
 - `blend_wx_hb` added (backtest now, live rows from the 2026-12-13 issue) and labelled headline;

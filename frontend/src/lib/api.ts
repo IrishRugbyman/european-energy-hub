@@ -2730,11 +2730,9 @@ export interface ZonePostureRow {
   zscore: number | null
   pct_rank_1yr: number | null
   wind_today: number | null
-  is_drought: boolean
-  posture: string
-  posture_detail: string
-  best_k: number | null
-  best_sharpe_net: number | null
+  /** STRONG/MILD RICH (price above the model), STRONG/MILD CHEAP (below) or FAIR. Not a position. */
+  reading: string
+  reading_detail: string
   caveat: string | null
 }
 
@@ -2743,9 +2741,9 @@ export interface SignalPostureResponse {
   built_at?: string | null
   as_of: string | null
   zones: ZonePostureRow[]
-  n_fade: number
-  n_trend: number
-  n_neutral: number
+  n_rich: number
+  n_cheap: number
+  n_fair: number
   systematic: boolean
   systematic_note: string | null
 }

@@ -24,7 +24,11 @@ US dashboards at `/us-gas`, `/us-power`, `/us-plants` cover EIA storage regions,
 
 ## Signal research - /spreads
 
-The spreads page is a live, interactive record of a 57-phase iterative research arc on European day-ahead power fair value and the residual fade trade. Each phase is documented with what was tried, what was found, and what decision it drove - including phases where the hypothesis was wrong.
+The spreads page is a live, interactive record of a 57-phase iterative research arc on European day-ahead power fair value and how fast prices return to it. Each phase is documented with what was tried, what was found, and what decision it drove - including phases where the hypothesis was wrong.
+
+> **What the Sharpes mean.** Every Sharpe in this section multiplies yesterday's signal by today's change in the day-ahead price. That change cannot be earned: each delivery day is a separate product, so the index cannot be held from one day to the next. The figures compare models; they are not trading results.
+
+> **What still holds (refit of 2026-12-12, last 291-296 days).** The figures below are from the original run in mid-2026. On the current window the linear model has the higher gross Sharpe in 4 of 5 zones (all but FR), the edge no longer grows with wind (r = -0.55, was +0.88), and the LightGBM is ahead of the hinge on DE-LU (2.16 vs 1.26). The live page always shows the current refit.
 
 ### The core thesis
 
@@ -41,7 +45,7 @@ Linear OLS baseline (TTF, EUA, wind%, solar%) extended to a nonlinear hinge OLS 
 - Cross-zone dose-response: nonlinear edge scales with wind penetration (r = +0.88 across zones, p < 0.01), confirming the mechanism rather than asserting it
 
 **Complexity ladder (fit vs. signal):**
-Enriched factors (residual demand GW, day-over-day TTF move, D-1 nuclear output lag) tighten OOS RMSE on 4 of 5 zones but reduce tradeable Sharpe almost everywhere. A tighter fair-value model absorbs the mean-reverting residual the fade trades. LightGBM trails the hinge OLS on tradeable Sharpe on every single zone despite winning RMSE on two. The arc's conclusion: the parsimonious one-hinge model is the right fair-value model for a *tradeable* signal. Complexity past that point buys fit and costs alpha.
+Enriched factors (residual demand GW, day-over-day TTF move, D-1 nuclear output lag) tighten OOS RMSE on 4 of 5 zones but reduce the proxy Sharpe almost everywhere. A tighter fair-value model absorbs the mean-reverting residual the signal relies on. In the original run LightGBM trailed the hinge OLS on proxy Sharpe on every single zone despite winning RMSE on two. The arc's conclusion at the time: the parsimonious one-hinge model gave the best signal, and complexity past that point bought fit at the cost of signal quality.
 
 **Residual diagnostics:**
 Before any P&L is shown, the residual mean-reversion premise is tested directly. On all five zones: OU/AR(1) half-life 1.2-2.7 days, Lo-MacKinlay variance ratio 0.08-0.18 (random-walk rejected at p < 0.05), variance-scaling Hurst 0.01-0.05. The classical rescaled-range (R/S) Hurst estimator was rejected because it is upward-biased on short mean-reverting series (reads 0.7-0.9 vs the OU and VR results of ~0.05) - the diagnostic choice is documented and justified.

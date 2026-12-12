@@ -1826,20 +1826,17 @@ class ZonePostureRow(BaseModel):
     zscore: float | None
     pct_rank_1yr: int | None
     wind_today: float | None
-    is_drought: bool
-    posture: str
-    posture_detail: str
-    best_k: int | None
-    best_sharpe_net: float | None
+    reading: str
+    reading_detail: str
     caveat: str | None
 
 
 class SignalPostureResponse(FrozenStamp):
     as_of: str | None
     zones: list[ZonePostureRow]
-    n_fade: int
-    n_trend: int
-    n_neutral: int
+    n_rich: int
+    n_cheap: int
+    n_fair: int
     systematic: bool
     systematic_note: str | None
 

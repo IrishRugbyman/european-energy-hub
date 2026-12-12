@@ -411,8 +411,9 @@ No new pages until Phases 90-93 land. Freight runs the same arc (freight ROADMAP
       publication lag is measured.
 - [ ] Generate the README headline numbers (/imbalance signal, portfolio table) from the
       endpoints instead of hand-typing them; corrected by hand on 2026-12-10.
-- [ ] `/spreads` posture: the 4-7 Sharpes pick best-k by Sharpe. Either select k walk-forward
-      or report the deflated Sharpe beside the raw one, and label it on the page.
+- [ ] `/spreads` holding-period table: recompute the k > 1 Sharpes marked daily (k staggered
+      sub-books) instead of on overlapping k-day returns, in da-fair-value
+      `compute_holding_period_sensitivity`, then drop the warning on the page.
 - [ ] `/api/spreads/signal-posture` takes 3.6 s; precompute it in the refresh job.
 
 ### Phase 91 - Forecast ledger: every live call logged before its outcome, then scored

@@ -3424,10 +3424,9 @@ def spreads_regime_conditional_pnl():
     giving the fade signal a consistent edge.
 
     The portfolio-level Sharpe (equal-weighted, OOS) splits as:
-    coal-marginal ~4.2 vs gas-marginal ~1.7. The current regime (coal marginal, FSS = -3.3)
-    is the higher-alpha regime. However, it also coincides with the highest zone correlation
-    (P68 concentration alert = 0.695), so appropriate position sizing should account for
-    the lower effective number of independent trades.
+    coal-marginal ~4.2 vs gas-marginal ~1.7 when first run (Phase 71). These are signal-quality
+    figures, not returns: the day-ahead index cannot be held across delivery days. The coal
+    regime also coincided with the highest zone correlation (P68 concentration 0.695).
 
     Returns per-zone Sharpe/avg-daily/n by regime, plus portfolio-level aggregates,
     current regime, and current FSS value.
@@ -5730,11 +5729,11 @@ def spreads_nonlinear_model(zone: str = "DE-LU"):
 
 @app.get("/api/spreads/nonlinear-backtest", response_model=NonlinearBacktestResponse)
 def spreads_nonlinear_backtest(zone: str = "DE-LU"):
-    """Trade the linear vs nonlinear residual signals OOS and compare P&L.
+    """Compare the linear and nonlinear residual signals OOS on a P&L proxy.
 
     Closes the loop on the nonlinear fair-value model: Phase 42 showed it recovers the
-    low-wind premium in RMSE terms; this asks whether that translates into tradeable
-    alpha. Both models are refit walk-forward (daily, OOS), their OOS residuals turned
+    low-wind premium in RMSE terms; this asks whether that gives a better
+    signal. Both models are refit walk-forward (daily, OOS), their OOS residuals turned
     into a rolling-z-score contrarian signal, and traded with identical accounting so the
     only difference between the two equity curves is the fair-value model. Reports Sharpe,
     hit-rate, cumulative P&L and max drawdown for each, plus the low-wind-regime split
@@ -5773,7 +5772,7 @@ def spreads_nonlinear_cost_robustness(zone: str = "DE-LU"):
     is a continuous daily-rebalanced fade, so it turns over a lot - this sweeps a round-trip
     cost (EUR/MWh per unit of |position change|) and reports each model's net Sharpe and net
     cumulative P&L across the grid, plus the break-even cost at which the nonlinear edge over
-    linear disappears. It hardens the capturable-alpha claim from gross to net of execution.
+    linear disappears. The P&L is a signal-quality proxy, not a return a desk could earn.
     """
     _rate_limited()
     zone = zone.upper()
@@ -5873,7 +5872,7 @@ def spreads_enriched_model(zone: str = "DE-LU"):
     Phase 47 fixed the look-ahead by driving the fair value off day-ahead forecasts. This
     adds two more gate-closure factors - residual demand (forecast load minus forecast
     wind/solar, GW) and the day-over-day TTF change - and compares the enriched nonlinear
-    design against the P47 baseline, walk-forward and OOS, on both fit (RMSE) and tradeable
+    design against the P47 baseline, walk-forward and OOS, on both fit (RMSE) and proxy
     Sharpe (faded residual, net of the P44 cost), plus the walk-forward stability of the new
     coefficients. Nuclear% is excluded: the A69 day-ahead forecast carries only wind/solar,
     so realised nuclear would reintroduce look-ahead.
@@ -5948,7 +5947,7 @@ def spreads_gbm_model(zone: str = "DE-LU"):
 
     Tests whether a LightGBM learner on the raw factor set beats the one-coefficient
     low-wind hinge or just adds variance. All three models refit on the same block cadence
-    and predict out-of-sample; reports OOS RMSE (overall + low-wind) and tradeable Sharpe
+    and predict out-of-sample; reports OOS RMSE (overall + low-wind) and proxy Sharpe
     (faded residual net of the P44 cost) for each, plus the GBM's gain feature importance
     and a wind partial-dependence curve to read its low-wind behaviour against the hinge.
     """
@@ -6195,6 +6194,9 @@ def spreads_holding_period(zone: str = "DE-LU"):
     from Phase 53, or whether amortising the transaction cost over a longer holding period
     improves the net Sharpe. At k days, the cost per day is EDGE_NET_COST/k and the signal
     has decayed toward the OU equilibrium by factor exp(-k*ln2/half_life).
+
+    ``best_k`` is chosen after seeing the results, and the k > 1 Sharpes are overstated: they
+    annualise overlapping k-day returns as if the days were independent.
     """
     _rate_limited()
     zone = zone.upper()
@@ -6230,14 +6232,12 @@ def spreads_holding_period(zone: str = "DE-LU"):
 
 @app.get("/api/spreads/signal-posture", response_model=SignalPostureResponse)
 def spreads_signal_posture():
-    """Synthesised trading posture for today across all fundamental zones.
+    """Today's fair-value reading for each fundamental zone.
 
-    Combines the fair-value z-score, current wind regime, and optimal holding
-    period to produce a clear FADE / TREND / NEUTRAL posture per zone. The
-    drought regime (wind_pct < 8%) suppresses mean-reversion and favours
-    momentum; outside drought, a high z-score implies a FADE (short when rich,
-    long when cheap). A nuclear heat risk flag is surfaced for FR when Rhone
-    plants are at critical constraint, flagging asymmetric downside on the fade.
+    RICH = the day-ahead price is above the model, CHEAP = below, FAIR = |z| < 0.5; MILD from
+    0.5 and STRONG from 1.0. The rule is the same in every wind regime: the drought-to-momentum
+    switch it carried until 2026-12-12 had been retracted in Phase 47. It describes a residual
+    and is not a position, since the day-ahead index cannot be held across delivery days.
     """
     _rate_limited()
     result, meta = _frozen("frozen_signal_posture", "")
@@ -6248,9 +6248,9 @@ def spreads_signal_posture():
         built_at=meta["built_at"],
         as_of=result.get("as_of"),
         zones=[ZonePostureRow(**z) for z in result["zones"]],
-        n_fade=result["n_fade"],
-        n_trend=result["n_trend"],
-        n_neutral=result["n_neutral"],
+        n_rich=result["n_rich"],
+        n_cheap=result["n_cheap"],
+        n_fair=result["n_fair"],
         systematic=result["systematic"],
         systematic_note=result.get("systematic_note"),
     )
@@ -6291,7 +6291,7 @@ def spreads_storage_factor_test(zone: str = "DE-LU"):
 
     Walk-forward test of whether adding EU gas storage fill% vs 5yr seasonal average
     improves the enriched nonlinear OLS fair-value model (P48+P54, 12 terms) by AIC,
-    OOS RMSE, or tradeable Sharpe. The key question: does gas scarcity/abundance (measured
+    OOS RMSE, or proxy Sharpe. The key question: does gas scarcity/abundance (measured
     by inventory vs seasonal norm) predict DA power price residuals through a channel beyond
     what TTF spot already captures?
 
