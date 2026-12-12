@@ -36,11 +36,11 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
   },
   gbm_wx: {
     label: 'LightGBM + weather + German calendar (challenger)',
-    desc: "Gradient-boosted trees on the same inputs, target and error construction as the calendar weather model, with monotone constraints (price rises with residual load, falls with wind and solar). Backtest CRPS 12.66 vs 13.36 (-5.3%, Diebold-Mariano p = 0.0008), mostly on price spikes (-13%) and negative-price hours (-27%). Issued at 10:50 from 2026-12-12 as a challenger: it failed the gate's holiday clause (holidays, bridges and days next to a holiday: 13.22 vs 12.77, not significant), so it is not the headline model.",
+    desc: "Gradient-boosted trees on the same inputs, target and error construction as the calendar weather model, with monotone constraints (price rises with residual load, falls with wind and solar). Backtest CRPS 12.66 vs 13.36 (-5.3%, Diebold-Mariano p = 0.0008), mostly on price spikes (-13%) and negative-price hours (-27%). Issued at 10:50 from 2026-12-12 as a challenger: it failed the gate's holiday clause (holidays, bridges and days next to a holiday: 13.22 vs 12.77, not significant), so it is not the headline model. The calibrated direct-quantile version below passed the gate and is.",
   },
   gbm_wx_q: {
-    label: 'LightGBM direct quantiles (backtest only)',
-    desc: 'LightGBM fitted on the quantile loss at seven levels (1 to 99%), interpolated to 21, instead of a point forecast plus a pool of past errors. Same inputs as the LightGBM model, without monotone constraints (LightGBM refuses them with this loss). Sharp but far too narrow before calibration: the 80% band holds 67% of hours.',
+    label: 'LightGBM direct quantiles',
+    desc: 'LightGBM fitted on the quantile loss at seven levels (1 to 99%), interpolated to 21, instead of a point forecast plus a pool of past errors. Same inputs as the LightGBM model, without monotone constraints (LightGBM refuses them with this loss). Sharp but far too narrow before calibration: the 80% band holds 67% of hours. Issued at 10:50 from 2026-12-12 so its live record can feed the calibrated version.',
   },
   stack_wx: {
     label: 'Stack: ridge + LightGBM (backtest only)',
@@ -83,8 +83,8 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
     desc: 'The LightGBM model with the same calibration. Backtest only.',
   },
   gbm_wx_q_cal: {
-    label: 'LightGBM direct quantiles, calibrated (backtest only)',
-    desc: 'The direct-quantile model with the same calibration: the best backtest score (CRPS 11.48 vs 13.40 for the weather model, -14%) and the first model to pass every clause of the promotion gate, holidays included. Its far tails stay too narrow (the 1-99% band holds 90% of hours) and it is not issued live: the desk does not yet compute calibration maps live.',
+    label: 'LightGBM direct quantiles, calibrated (headline)',
+    desc: 'The direct-quantile model with the same calibration: the best backtest score (CRPS 11.48 vs 13.40 for the weather model, -14%) and the first model to pass every clause of the promotion gate, holidays included. Its far tails stay too narrow (the 1-99% band holds 90% of hours) so read its 1% and 99% levels with care. Issued at 10:50 from 2026-12-12; until it has a live record of its own, its calibration map is fitted on the stored backtest forecasts.',
   },
   fund_d1fc_cal: {
     label: 'Fundamental + D+1 forecasts, calibrated (backtest only)',

@@ -39,8 +39,9 @@ PROJECT = "forecast-desk"
 TARGET = "da_price"
 SUBJECT = "DE-LU"
 #: Display order; the comparison baseline comes first. The ``*_cal`` models (forecast-desk v1.1,
-#: PIT-calibrated quantiles) exist in ``forecast_backtest`` only: they are not issued live yet, so
-#: they show in the backtest table and in no live row until the desk logs them.
+#: PIT-calibrated quantiles) exist in ``forecast_backtest`` only, so they show in the backtest
+#: table and in no live row, except ``gbm_wx_q_cal``: the desk issues it live from 2026-12-12
+#: (phase 7), its map fitted on its own past forecasts.
 MODELS: tuple[str, ...] = (
     "naive_d1",
     "snaive_d7",
