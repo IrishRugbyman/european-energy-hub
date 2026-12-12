@@ -86,7 +86,11 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
   },
   gbm_wx_q_cal: {
     label: 'LightGBM direct quantiles, calibrated (headline)',
-    desc: 'The direct-quantile model with the same calibration: the best backtest score (CRPS 11.48 vs 13.40 for the weather model, -14%) and the first model to pass every clause of the promotion gate, holidays included. Its far tails stay too narrow (the 1-99% band holds 90% of hours) so read its 1% and 99% levels with care. Issued at 10:50 from 2026-12-12; until it has a live record of its own, its calibration map is fitted on the stored backtest forecasts.',
+    desc: 'The direct-quantile model with the same calibration: the best backtest score (CRPS 11.48 vs 13.40 for the weather model, -14%) and the first model to pass every clause of the promotion gate, holidays included. Its far tails stay too narrow (the 1-99% band holds 90% of hours) so read its 1% and 99% levels with care; the version below corrects them. Issued at 10:50 from 2026-12-12; until it has a live record of its own, its calibration map is fitted on the stored backtest forecasts.',
+  },
+  gbm_wx_q_cal_xs: {
+    label: 'LightGBM direct quantiles, calibrated, wider far tails',
+    desc: 'The headline model with its outermost levels moved out to where past prices actually fell: calibration alone cannot go beyond the 1% and 99% levels the model gives. Same median and same 80% band. Backtest: the 1-99% band holds 97% of hours instead of 90%, CRPS 11.45 vs 11.48 (Diebold-Mariano p < 0.001). Issued at 10:50 from 2026-12-13, next to the headline model.',
   },
   fund_d1fc_cal: {
     label: 'Fundamental + D+1 forecasts, calibrated (backtest only)',
@@ -111,6 +115,7 @@ export const MODEL_COLORS: Record<string, string> = {
   gbm_wx_cal: 'hsl(345 80% 75%)',
   gbm_wx_q: 'hsl(15 85% 58%)',
   gbm_wx_q_cal: 'hsl(15 85% 74%)',
+  gbm_wx_q_cal_xs: 'hsl(15 55% 45%)',
   stack_wx: 'hsl(170 65% 48%)',
   fund_wx_h: 'hsl(250 50% 70%)',
   gbm_wx_h: 'hsl(330 55% 70%)',

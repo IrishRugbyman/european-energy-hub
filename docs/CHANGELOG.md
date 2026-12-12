@@ -1,5 +1,11 @@
 # Energy Hub Changelog
 
+## 2026-12-12 - /track-record: the wider-tail version of the headline model
+
+`gbm_wx_q_cal_xs` added (backtest now, live rows from the 2026-12-13 issue); `gbm_wx_q_cal` stays
+the headline. Reference backtest moved to run forecast-desk-0.1.0-4947793bb894-2026-12-12, same
+scores for the models it shared with the previous run. Snapshot rebuilt, checked in a browser.
+
 ## 2026-12-12 - /track-record: why this forecast
 
 - Waterfall of one issued forecast (gas cost and markup, then one step per input family, then the
