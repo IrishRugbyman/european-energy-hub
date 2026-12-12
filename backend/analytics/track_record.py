@@ -49,11 +49,13 @@ MODELS: tuple[str, ...] = (
     "fund_causal_dt",
     "fund_wx",
     "fund_wx_dt",
+    "gbm_wx",
     "fund_wx_noload",
     "fund_d1fc",
     "fund_causal_cal",
     "fund_wx_cal",
     "fund_wx_dt_cal",
+    "gbm_wx_cal",
     "fund_d1fc_cal",
 )
 BASELINE = "naive_d1"

@@ -34,6 +34,10 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
     label: 'Fundamental + weather + German calendar',
     desc: 'The weather model with the same German calendar features. Issued at 10:50 Berlin from 2026-12-12, after passing the promotion gate (CRPS 13.47 -> 13.36, Diebold-Mariano p = 0.03); the gain is on working days, not on public holidays.',
   },
+  gbm_wx: {
+    label: 'LightGBM + weather + German calendar (challenger)',
+    desc: "Gradient-boosted trees on the same inputs, target and error construction as the calendar weather model, with monotone constraints (price rises with residual load, falls with wind and solar). Backtest CRPS 12.66 vs 13.36 (-5.3%, Diebold-Mariano p = 0.0008), mostly on price spikes (-13%) and negative-price hours (-27%). Issued at 10:50 from 2026-12-12 as a challenger: it failed the gate's holiday clause (holidays, bridges and days next to a holiday: 13.22 vs 12.77, not significant), so it is not the headline model.",
+  },
   fund_wx: {
     label: 'Fundamental + weather',
     desc: "Issued 10:50 Berlin, before the 12:00 auction: the causal model plus German wind and solar output derived from ECMWF weather forecasts already published at issue, and the delivery day's ENTSO-E load forecast as first seen (published about 10:30).",
@@ -58,6 +62,10 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
     label: 'Fundamental + weather + calendar, calibrated (backtest only)',
     desc: 'The calendar weather model with the same calibration. Backtest only.',
   },
+  gbm_wx_cal: {
+    label: 'LightGBM + weather + calendar, calibrated (backtest only)',
+    desc: 'The LightGBM model with the same calibration. Backtest only.',
+  },
   fund_d1fc_cal: {
     label: 'Fundamental + D+1 forecasts, calibrated (backtest only)',
     desc: 'The D+1-forecast model with the same calibration. Backtest only: not yet issued live.',
@@ -77,6 +85,8 @@ export const MODEL_COLORS: Record<string, string> = {
   fund_causal_dt: 'hsl(190 70% 45%)',
   fund_wx_dt: 'hsl(265 75% 55%)',
   fund_wx_dt_cal: 'hsl(265 75% 72%)',
+  gbm_wx: 'hsl(345 80% 60%)',
+  gbm_wx_cal: 'hsl(345 80% 75%)',
   fund_d1fc: 'hsl(142 70% 55%)',
   fund_causal_cal: 'hsl(200 80% 75%)',
   fund_wx_cal: 'hsl(280 65% 78%)',
