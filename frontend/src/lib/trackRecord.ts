@@ -287,12 +287,12 @@ export interface FamilyInfo {
  */
 export const FAMILY_INFO: Record<string, FamilyInfo> = {
   base: {
-    label: 'Gas-plant cost + average markup',
+    label: 'Gas cost + avg markup',
     color: 'hsl(215 15% 65%)',
     hint: "Today's cost of running a gas plant, plus the markup the model has averaged over its training days.",
   },
   lags: { label: 'Recent prices', color: 'hsl(38 92% 60%)', hint: 'Lagged prices and spreads over the last days.' },
-  fuel: { label: 'Fuel and carbon', color: 'hsl(25 80% 50%)', hint: 'Gas, coal and carbon price levels.' },
+  fuel: { label: 'Fuel and carbon', color: 'hsl(25 80% 50%)', hint: "The level of today's gas and carbon cost, beyond its place in the base." },
   residual_load: {
     label: 'Residual load',
     color: 'hsl(280 65% 65%)',
@@ -301,11 +301,11 @@ export const FAMILY_INFO: Record<string, FamilyInfo> = {
   wind: { label: 'Wind', color: 'hsl(190 70% 50%)', hint: 'Wind output beyond what residual load already holds.' },
   solar: { label: 'Solar', color: 'hsl(50 90% 55%)', hint: 'Solar output beyond what residual load already holds.' },
   temperature: { label: 'Temperature', color: 'hsl(350 75% 62%)', hint: 'Weather-forecast temperature.' },
-  calendar: { label: 'Calendar', color: 'hsl(150 55% 48%)', hint: 'Hour, weekday, holidays and season.' },
+  calendar: { label: 'Calendar', color: 'hsl(150 55% 48%)', hint: 'Hour, day type, holidays, bridge days and the Christmas period.' },
   adjust: {
-    label: 'Error and calibration adjustment',
+    label: 'Error + calibration',
     color: 'hsl(230 15% 55%)',
-    hint: "The step from the model's central prediction to the issued median: the median of its recent errors for that block of hours, quantile ordering and, for calibrated models, the calibration.",
+    hint: "The step from the model's central prediction to the issued median: the median of its past errors for that block of hours, quantile ordering and, for calibrated models, the calibration.",
   },
 }
 
@@ -357,6 +357,22 @@ export function explainTerms(hours: TrackRecordExplainHour[], hour: number | nul
   const k = hours[0].contrib.length
   const contrib = Array.from({ length: k }, (_, j) => hours.reduce((a, h) => a + h.contrib[j], 0) / n)
   return { base: hours.reduce((a, h) => a + h.base, 0) / n, contrib }
+}
+
+/**
+ * Axis range of the waterfall. The steps are small next to the base, so when every running
+ * total is positive the axis starts just below the lowest one (in round tens) and the caption
+ * says so; as soon as a total touches zero or below, zero stays on the axis.
+ */
+export function waterfallDomain(bars: Pick<WaterfallBar, 'end'>[]): [number, number] {
+  if (!bars.length) return [0, 1]
+  const ends = bars.map((b) => b.end)
+  const lo = Math.min(...ends)
+  const hi = Math.max(...ends)
+  const pad = Math.max((hi - lo) * 0.25, 5)
+  const up = Math.ceil((Math.max(hi, 0) + pad) / 10) * 10
+  if (lo <= 0) return [Math.floor((lo - pad) / 10) * 10, up]
+  return [Math.max(0, Math.floor((lo - pad) / 10) * 10), up]
 }
 
 /**

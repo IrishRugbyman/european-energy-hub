@@ -5,7 +5,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
-  ReferenceLine,
+  LabelList,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -23,14 +23,18 @@ import {
   modelLabel,
   subsetLabel,
   waterfall,
+  waterfallDomain,
 } from '@/lib/trackRecord'
 import { fmt } from '@/lib/utils'
 
 const STALE = 15 * 60 * 1000
-const SELECT = 'rounded-md border border-border bg-background px-2 py-1 text-sm'
+const SELECT = 'min-w-0 max-w-full truncate rounded-md border border-border bg-background px-2 py-1 text-sm'
 const EXPLAIN_EMPTY = 'No explained live forecast yet. The first is issued at 10:50 Berlin.'
 
 const eur = (v: number, d = 1) => `${v >= 0 ? '' : '-'}${fmt(Math.abs(v), d)}`
+
+const stepText = (b: { kind: string; value: number }) =>
+  `${b.kind === 'delta' && b.value >= 0 ? '+' : ''}${eur(b.value)}`
 
 export function WhyThisForecast() {
   return (
@@ -57,7 +61,11 @@ function Explain() {
   const hours = useMemo(() => d?.hours ?? [], [d])
   const labels = useMemo(() => hourLabels(hours), [hours])
   const terms = useMemo(() => explainTerms(hours, hour), [hours, hour])
-  const bars = useMemo(() => (terms && d ? waterfall(terms, d.families) : []), [terms, d])
+  const bars = useMemo(
+    () => (terms && d ? waterfall(terms, d.families).map((b) => ({ ...b, text: stepText(b) })) : []),
+    [terms, d],
+  )
+  const domain = useMemo(() => waterfallDomain(bars), [bars])
   const days = d?.available.find((a) => a.model === d.model)?.days ?? []
 
   return (
@@ -81,7 +89,7 @@ function Explain() {
         {d && d.hours.length > 0 && (
           <>
             <div className="flex flex-wrap items-center gap-3 text-sm">
-              <label className="flex items-center gap-1">
+              <label className="flex min-w-0 max-w-full items-center gap-1">
                 Model
                 <select
                   className={SELECT}
@@ -99,7 +107,7 @@ function Explain() {
                   ))}
                 </select>
               </label>
-              <label className="flex items-center gap-1">
+              <label className="flex min-w-0 max-w-full items-center gap-1">
                 Delivery day
                 <select
                   className={SELECT}
@@ -116,7 +124,7 @@ function Explain() {
                   ))}
                 </select>
               </label>
-              <label className="flex items-center gap-1">
+              <label className="flex min-w-0 max-w-full items-center gap-1">
                 Hour
                 <select
                   className={SELECT}
@@ -132,27 +140,31 @@ function Explain() {
                 </select>
               </label>
             </div>
-            <div className="h-80" data-testid="waterfall">
+            <div style={{ height: 40 + bars.length * 32 }} data-testid="waterfall">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={bars} margin={{ top: 8, right: 10, bottom: 0, left: -10 }}>
-                  <CartesianGrid stroke={CHART.grid} strokeDasharray="3 3" vertical={false} />
+                <BarChart data={bars} layout="vertical" margin={{ top: 0, right: 56, bottom: 0, left: 0 }}>
+                  <CartesianGrid stroke={CHART.grid} strokeDasharray="3 3" horizontal={false} />
                   <XAxis
-                    dataKey="label"
+                    type="number"
+                    domain={domain}
+                    allowDataOverflow
                     stroke={CHART.axisLine}
-                    tick={{ fill: CHART.axisText, fontSize: 10 }}
-                    interval={0}
-                    height={64}
-                    angle={-20}
-                    textAnchor="end"
+                    tick={{ fill: CHART.axisText, fontSize: 11 }}
                   />
-                  <YAxis stroke={CHART.axisLine} tick={{ fill: CHART.axisText, fontSize: 11 }} domain={['auto', 'auto']} />
-                  <ReferenceLine y={0} stroke={CHART.axisLine} />
+                  <YAxis
+                    type="category"
+                    dataKey="label"
+                    width={150}
+                    interval={0}
+                    stroke={CHART.axisLine}
+                    tick={{ fill: CHART.axisText, fontSize: 11 }}
+                  />
                   <Tooltip
                     {...TOOLTIP_STYLE}
                     cursor={{ fill: 'transparent' }}
                     formatter={(_v, _n, item) => {
                       const b = item.payload as (typeof bars)[number]
-                      return [`${b.kind === 'delta' ? (b.value >= 0 ? '+' : '') : ''}${eur(b.value, 2)} €/MWh`, b.label]
+                      return [`${stepText(b)} €/MWh`, b.label]
                     }}
                     labelFormatter={() => ''}
                   />
@@ -160,6 +172,11 @@ function Explain() {
                     {bars.map((b) => (
                       <Cell key={b.key} fill={b.color} />
                     ))}
+                    <LabelList
+                      dataKey="text"
+                      position="right"
+                      style={{ fill: CHART.axisText, fontSize: 11 }}
+                    />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -167,6 +184,7 @@ function Explain() {
             <p className="text-xs text-muted-foreground">
               {hour == null ? 'Mean over the day' : `Hour ${labels[hour]} Berlin`}, delivery day {d.day}
               {d.issued_at && `, issued ${d.issued_at.slice(0, 16).replace('T', ' ')} UTC`}. The last bar is the issued median.
+              {domain[0] !== 0 && ` The axis starts at ${domain[0]}, not at zero.`}
             </p>
             <ul className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
               {['base', ...d.families].map((f) => (
@@ -218,7 +236,7 @@ function Importance() {
         {d && current && (
           <>
             <div className="flex flex-wrap items-center gap-3 text-sm">
-              <label className="flex items-center gap-1">
+              <label className="flex min-w-0 max-w-full items-center gap-1">
                 Model
                 <select
                   className={SELECT}
@@ -235,7 +253,7 @@ function Importance() {
                   ))}
                 </select>
               </label>
-              <label className="flex items-center gap-1">
+              <label className="flex min-w-0 max-w-full items-center gap-1">
                 Hours
                 <select className={SELECT} value={current.subset} onChange={(e) => setSubset(e.target.value)}>
                   {d.subsets.map((s) => (

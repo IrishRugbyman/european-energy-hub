@@ -1,5 +1,16 @@
 # Energy Hub Changelog
 
+## 2026-12-12 - /track-record: why this forecast
+
+- Waterfall of one issued forecast (gas cost and markup, then one step per input family, then the
+  calibration), per day and per hour, and the average size of each family over the stored
+  backtest by day subset. Tables `track_record_explain` and `track_record_importance`, endpoints
+  `/api/track-record/explain` and `/api/track-record/importance`; explanations are read from the
+  forecast desk's rows, never recomputed. A row whose parts do not rebuild the median is dropped
+  with a warning.
+- Until the first explained issue (2026-12-12) reaches a refresh, the waterfall shows its empty
+  state. Checked in a browser with a replayed forecast fed to the page only.
+
 ## 2026-12-11 - daily peak is the exchange Peak product (quant-lib `peak_mask`)
 
 `power_daily.peak_eur` averaged local 08:00-20:00 on every day, weekends included, which is no

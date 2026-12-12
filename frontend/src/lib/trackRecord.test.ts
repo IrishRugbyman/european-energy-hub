@@ -23,6 +23,7 @@ import {
   pairedText,
   subsetLabel,
   waterfall,
+  waterfallDomain,
 } from './trackRecord'
 
 const live = (model: string, o: Partial<TrackRecordLive> = {}): TrackRecordLive => ({
@@ -271,7 +272,7 @@ describe('explanation maths', () => {
   })
 
   it('labels: adjust is the error and calibration step, years show as themselves, unknown families as their name', () => {
-    expect(familyLabel('adjust')).toBe('Error and calibration adjustment')
+    expect(familyLabel('adjust')).toBe('Error + calibration')
     expect(familyLabel('mystery')).toBe('mystery')
     expect(familyColor('mystery')).toMatch(/^hsl/)
     expect(subsetLabel('2025')).toBe('2025')
@@ -281,5 +282,22 @@ describe('explanation maths', () => {
   it('every known family has its own colour', () => {
     const colors = Object.values(FAMILY_INFO).map((f) => f.color)
     expect(new Set(colors).size).toBe(colors.length)
+  })
+})
+
+describe('waterfallDomain', () => {
+  const ends = (...v: number[]) => v.map((end) => ({ end }))
+  it('zooms below the lowest running total when all are positive', () => {
+    // span 33, pad 8.25: floor(167.5 / 10) and ceil(217 / 10)
+    expect(waterfallDomain(ends(175.75, 192, 208.75))).toEqual([160, 220])
+  })
+  it('keeps zero on the axis when a total is negative', () => {
+    expect(waterfallDomain(ends(60, 10, -20))).toEqual([-40, 80])
+  })
+  it('never starts below zero for small positive totals', () => {
+    expect(waterfallDomain(ends(3, 8))).toEqual([0, 20])
+  })
+  it('has a usable range with no bars', () => {
+    expect(waterfallDomain([])).toEqual([0, 1])
   })
 })
