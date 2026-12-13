@@ -35,15 +35,15 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
   },
   fund_wx_dt: {
     label: 'Fundamental + weather + German calendar',
-    desc: 'The weather model with the same German calendar features. Issued at 10:50 Berlin from 2026-12-12, after passing the promotion gate (CRPS 13.47 -> 13.36, Diebold-Mariano p = 0.03); the gain is on working days, not on public holidays.',
+    desc: 'The weather model with the same German calendar features. Issued at 10:50 Berlin from 2026-12-12, after passing the promotion gate (CRPS 13.36 -> 13.24 on the corrected weather input, Diebold-Mariano p = 0.005); the gain is on working days, not on public holidays.',
   },
   gbm_wx: {
     label: 'LightGBM + weather + German calendar (challenger)',
-    desc: "Gradient-boosted trees on the same inputs, target and error construction as the calendar weather model, with monotone constraints (price rises with residual load, falls with wind and solar). Backtest CRPS 12.66 vs 13.36 (-5.3%, Diebold-Mariano p = 0.0008), mostly on price spikes (-13%) and negative-price hours (-27%). Issued at 10:50 from 2026-12-12 as a challenger: it failed the gate's holiday clause (holidays, bridges and days next to a holiday: 13.22 vs 12.77, not significant), so it is not the headline model. It enters the headline blend through its calibrated version.",
+    desc: "Gradient-boosted trees on the same inputs, target and error construction as the calendar weather model, with monotone constraints (price rises with residual load, falls with wind and solar). Backtest CRPS 12.71 vs 13.24 (-4.0%, Diebold-Mariano p = 0.016), all of it on price spikes (-16%) and negative-price hours (-26%). Issued at 10:50 from 2026-12-12 as a challenger: it failed the gate's holiday clause (holidays, bridges and days next to a holiday: 13.53 vs 12.71 for the plain weather model), so it is not the headline model. It enters the headline blend through its calibrated version.",
   },
   gbm_wx_q: {
     label: 'LightGBM direct quantiles',
-    desc: 'LightGBM fitted on the quantile loss at seven levels (1 to 99%), interpolated to 21, instead of a point forecast plus a pool of past errors. Same inputs as the LightGBM model, without monotone constraints (LightGBM refuses them with this loss). Sharp but far too narrow before calibration: the 80% band holds 67% of hours. Issued at 10:50 from 2026-12-12 so its live record can feed the calibrated version.',
+    desc: 'LightGBM fitted on the quantile loss at seven levels (1 to 99%), interpolated to 21, instead of a point forecast plus a pool of past errors. Same inputs as the LightGBM model, without monotone constraints (LightGBM refuses them with this loss). Sharp but far too narrow before calibration: the 80% band holds 66% of hours. Issued at 10:50 from 2026-12-12 so its live record can feed the calibrated version.',
   },
   stack_wx: {
     label: 'Stack: ridge + LightGBM (backtest only)',
@@ -51,11 +51,11 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
   },
   fund_wx_h: {
     label: 'Fundamental + weather + calendar, holidays own type (backtest only)',
-    desc: "The calendar weather model with public holidays as their own day type (an hourly deviation from the Sunday profile) and a lag on the previous holiday. No gain: 13.37 vs 13.36 overall, and worse on holidays.",
+    desc: "The calendar weather model with public holidays as their own day type (an hourly deviation from the Sunday profile) and a lag on the previous holiday. No gain: 13.25 vs 13.24 overall, and worse on holidays.",
   },
   gbm_wx_h: {
     label: 'LightGBM, holidays own type (backtest only)',
-    desc: 'The LightGBM model with the same holiday type. No significant gain (12.64 vs 12.66, p = 0.22); still behind the plain weather model on public holidays.',
+    desc: 'The LightGBM model with the same holiday type. No significant gain (12.68 vs 12.71, p = 0.18); still behind the plain weather model on public holidays.',
   },
   fund_wx: {
     label: 'Fundamental + weather',
@@ -87,15 +87,15 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
   },
   gbm_wx_q_cal: {
     label: 'LightGBM direct quantiles, calibrated',
-    desc: 'The direct-quantile model with the same calibration, the headline model until the blend below replaced it on 2026-12-13. CRPS 11.48 vs 13.40 for the weather model (-14%), and the first model to pass every clause of the promotion gate, holidays included. Its far tails stay too narrow (the 1-99% band holds 90% of hours) so read its 1% and 99% levels with care; the version below corrects them. Issued at 10:50 from 2026-12-12; until it has a live record of its own, its calibration map is fitted on the stored backtest forecasts.',
+    desc: 'The direct-quantile model with the same calibration, the headline model until the blend below replaced it on 2026-12-13. CRPS 11.38 vs 13.24 for the weather model (-14%), and the first model to pass every clause of the promotion gate, holidays included. Its far tails stay too narrow (the 1-99% band holds 90% of hours) so read its 1% and 99% levels with care; the version below corrects them. Issued at 10:50 from 2026-12-12; until it has a live record of its own, its calibration map is fitted on the stored backtest forecasts.',
   },
   gbm_wx_q_cal_xs: {
     label: 'LightGBM direct quantiles, calibrated, wider far tails',
-    desc: 'The calibrated direct-quantile model with its outermost levels moved out to where past prices actually fell: calibration alone cannot go beyond the 1% and 99% levels the model gives. Same median and same 80% band. Backtest: the 1-99% band holds 97% of hours instead of 90%, CRPS 11.45 vs 11.48 (Diebold-Mariano p < 0.001). Issued at 10:50 from 2026-12-13; the main component of the headline blend.',
+    desc: 'The calibrated direct-quantile model with its outermost levels moved out to where past prices actually fell: calibration alone cannot go beyond the 1% and 99% levels the model gives. Same median and same 80% band. Backtest: the 1-99% band holds 97% of hours instead of 90%, CRPS 11.34 vs 11.38 (Diebold-Mariano p < 0.001). Issued at 10:50 from 2026-12-13; the main component of the headline blend.',
   },
   blend_wx_hb: {
     label: 'Blend of three calibrated models (headline)',
-    desc: "The calibrated calendar weather model, the calibrated LightGBM model and the wider-tail direct-quantile model, mixed per quantile level and block of hours. The weights are those that gave the lowest pinball loss over the previous 365 days, only days before the one forecast. On the 596 days both cover, CRPS 11.50 vs 11.62 for its best component (-1.0%, Diebold-Mariano p = 0.007); the gain is on negative-price and ordinary hours, not on price spikes. The backtest columns cover each model's own days, and the blend's start three months later, so compare CRPS across rows with care. Issued at 10:50 from 2026-12-13. If a component is missing, no blend is issued that day.",
+    desc: "The calibrated calendar weather model, the calibrated LightGBM model and the wider-tail direct-quantile model, mixed per quantile level and block of hours. The weights are those that gave the lowest pinball loss over the previous 365 days, only days before the one forecast. On the 596 days both cover, CRPS 11.41 vs 11.54 for its best component (-1.2%, Diebold-Mariano p = 0.010); the gain is on ordinary and negative-price hours, not on price spikes. The backtest columns cover each model's own days, and the blend's start three months later, so compare CRPS across rows with care. Issued at 10:50 from 2026-12-13. If a component is missing, no blend is issued that day.",
   },
   fund_d1fc_cal: {
     label: 'Fundamental + D+1 forecasts, calibrated (backtest only)',

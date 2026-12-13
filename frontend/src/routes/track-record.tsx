@@ -472,6 +472,17 @@ function Methods({ s }: { s: TrackRecordSummary }) {
           its wind and solar come from weather forecasts whose model run was already published at the
           10:50 issue, and its load is ENTSO-E's as first seen.
         </p>
+        <p data-testid="correction-note">
+          <span className="text-foreground">Correction, 2026-12-13.</span> Until that day every
+          weather model read the sunshine of the hour before: the weather service stamps radiation at
+          the end of its hour and the desk took it for the start. Corrected, with wind and temperature
+          now averaged over the hour, the error of the desk's solar estimate falls from 2.60 to 1.15 GW.
+          The price forecasts had largely learned the offset: the headline blend's backtest CRPS goes
+          from 11.50 to 11.41 on the same 596 days, not significant (p = 0.21), and its score on prices
+          below zero gets slightly worse (0.73 to 0.77). The weather models' forecasts for delivery on
+          13 December were issued before the correction and stay in the record as they were; those
+          from 14 December use the corrected input. Backtest figures on this page are the corrected ones.
+        </p>
         <p>
           <span className="text-foreground">Backtest.</span> A reconstruction on past data with the
           same code, issue clock and information rules. It is a reference for what to expect, not a

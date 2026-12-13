@@ -1,5 +1,14 @@
 # Energy Hub Changelog
 
+## 2026-12-13 - /track-record: corrected weather input, figures moved
+
+- Reference backtest is now run forecast-desk-0.1.0-8481a1e72390-2026-12-13, with each hour reading its
+  own sunshine (it read the hour before). A dated correction note is in "How this record is made".
+- Previously -> now, CRPS: blend 11.50 -> 11.41 (best component 11.62 -> 11.54), gbm_wx_q_cal_xs
+  11.45 -> 11.34, gbm_wx_q_cal 11.48 -> 11.38, gbm_wx 12.66 -> 12.71, fund_wx_dt 13.36 -> 13.24, fund_wx
+  13.47 -> 13.36. Model texts updated with them. Cause and tables: forecast-desk CHANGELOG.
+- Snapshot rebuilt, site built, checked live in a browser at desktop and phone width.
+
 ## 2026-12-12 - /spreads: retracted drought rule removed, signal no longer worded as a trade
 
 - "Today's Signal Posture" is now "Today's Fair-Value Reading": RICH / CHEAP (MILD from |z| 0.5,
