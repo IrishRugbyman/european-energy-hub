@@ -21,6 +21,7 @@ import {
 } from 'recharts'
 import { api, type PricesDailyPoint, type PriceRegimePoint, type TtfCurvePoint, type TtfSeasonalMonth, type TtfCurveSnapshotRow, type PowerMonthlyCell, type PowerMonthlyResponse, type StorageTtfFundamentalResponse, type FuelSwitchingEuaResponse, type FuelSwitchingEuaPoint, type LngArbResponse, type LngArbPoint, type EuaSeasonalityResponse, type EuaMonthlySeasonalPoint, type UsStorageResponse, type UsStorageRegionPoint, type TtfWinterPremiumResponse, type TtfWinterPremiumYear } from '@/lib/api'
 import { StaleBanner } from '@/components/StaleBanner'
+import { transatlanticStorageText } from '@/lib/usStorage'
 import { cutoffDate, latestNonNull, type DateWindow } from '@/lib/utils'
 
 export const Route = createFileRoute('/prices')({
@@ -1141,7 +1142,7 @@ function UsGasStorageSection() {
 
   const REGION_COLORS: Record<string, string> = {
     East: '#60a5fa', Midwest: '#f472b6', Mountain: '#34d399',
-    Pacific: '#fbbf24', 'South Central': '#a78bfa', 'US-48': '#94a3b8',
+    Pacific: '#fbbf24', 'South Central': '#a78bfa',
   }
 
   const chartData = data?.history?.map((h) => ({ date: h.week_date, total: h.total_bcf })) ?? []
@@ -1197,8 +1198,8 @@ function UsGasStorageSection() {
                 {data.vs_avg5_pct > 0 ? '+' : ''}{data.vs_avg5_pct.toFixed(1)}%
               </p>
               <p className="text-[10px] text-muted-foreground">
-                {data.total_bcf - data.avg5_bcf > 0 ? '+' : ''}
-                {(data.total_bcf - data.avg5_bcf).toFixed(0)} Bcf surplus
+                {Math.abs(data.total_bcf - data.avg5_bcf).toFixed(0)} Bcf{' '}
+                {data.total_bcf >= data.avg5_bcf ? 'surplus' : 'deficit'}
               </p>
             </div>
             <div className="bg-muted/20 rounded-lg px-3 py-2">
@@ -1218,7 +1219,7 @@ function UsGasStorageSection() {
           {chartData.length > 0 && (
             <div>
               <p className="text-[10px] text-muted-foreground mb-1">
-                Total US working gas in storage (Bcf) - last 2 years, all 5 EIA regions.
+                Total US working gas in storage (Bcf) - last 2 years, lower 48 states.
               </p>
               <ResponsiveContainer width="100%" height={140}>
                 <LineChart data={chartData} margin={{ top: 4, right: 8, bottom: 0, left: -10 }}>
@@ -1271,19 +1272,28 @@ function UsGasStorageSection() {
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="border-t border-border font-semibold">
+                  <td className="py-1 text-foreground">Lower 48 total</td>
+                  <td className="text-right text-foreground">{data.total_bcf.toFixed(0)}</td>
+                  <td className="text-right text-muted-foreground">{data.avg5_bcf.toFixed(0)}</td>
+                  <td className="text-right" style={{ color: surplusColor(data.vs_avg5_pct) }}>
+                    {data.vs_avg5_pct > 0 ? '+' : ''}{data.vs_avg5_pct.toFixed(1)}%
+                  </td>
+                  <td className="text-right text-muted-foreground">{data.implied_fill_pct.toFixed(1)}%</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
 
           <p className="text-[10px] text-muted-foreground/70 leading-relaxed">
-            US natural gas storage (working gas, 5 EIA regions from EIA-914) determines the HH
+            US natural gas storage (working gas, weekly survey on Form EIA-912) determines the HH
             price level, which in turn anchors the transatlantic LNG arbitrage spread (see LNG arb
             section below). Current US total storage: {data.vs_avg5_pct > 0 ? '+' : ''}
             {data.vs_avg5_pct.toFixed(1)}% vs 5yr seasonal average ({data.total_bcf.toFixed(0)} vs {data.avg5_bcf.toFixed(0)} Bcf).
             US storage surplus suppresses HH, widens the TTF-HH spread, and incentivizes US LNG
-            exports to Europe. This is structurally different from the EU situation: EU storage is
-            -10.9pp below its 5yr average while US is above average, creating a natural transatlantic
-            supply flow toward Europe. Mountain and South Central regions (Gulf Coast
-            production basins) tend to lead on both injection pace and price sensitivity.
+            exports to Europe. {transatlanticStorageText(data)} South Central (Texas, Louisiana and the rest of the Gulf
+            Coast) holds the most gas of the five regions.
           </p>
         </div>
       )}

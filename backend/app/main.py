@@ -3574,22 +3574,26 @@ def prices_us_gas_storage():
     When US storage is above the 5yr average, HH prices are suppressed and the US-EU
     LNG arbitrage widens, incentivizing more US LNG exports to Europe.
 
-    Data: EIA weekly working gas in storage, 5 regions (East, Midwest, Mountain, South
-    Central, Pacific). The 5yr seasonal range provides context for how unusual the current
-    level is relative to the storage cycle.
+    Data: EIA weekly working gas in storage (Form EIA-912), 5 regions (East, Midwest,
+    Mountain, South Central, Pacific). The 5yr seasonal range provides context for how unusual
+    the current level is relative to the storage cycle.
+
+    The us_storage_* tables hold the five regions AND EIA's own US-48 total, so nothing here
+    sums over rows. The totals and the history are the US-48 row: summing the regions would
+    also get min5/max5 wrong, since the regions do not hit their extremes in the same year.
     """
     _rate_limited()
     latest_df = db.query("""
-        SELECT region, week_date, value_bcf, week_change_bcf, yoy_bcf,
+        SELECT region, week_date::VARCHAR AS week_date, value_bcf, week_change_bcf, yoy_bcf,
                vs_avg5_bcf, vs_avg5_pct, implied_fill_pct,
                avg5_bcf, min5_bcf, max5_bcf
         FROM us_storage_latest
         ORDER BY region
     """)
-    if latest_df is None or len(latest_df) == 0:
+    is_total = latest_df["region"] == "US-48" if not latest_df.empty else None
+    if is_total is None or not is_total.any():
         raise HTTPException(status_code=503, detail="US storage data unavailable")
-
-    week_date = str(latest_df.iloc[0]["week_date"])
+    total = latest_df[is_total].iloc[0]
 
     # Regional breakdown
     regions = [
@@ -3602,22 +3606,14 @@ def prices_us_gas_storage():
             vs_avg5_pct=round(float(r.vs_avg5_pct), 2),
             implied_fill_pct=round(float(r.implied_fill_pct), 2),
         )
-        for r in latest_df.itertuples()
+        for r in latest_df[~is_total].itertuples()
     ]
 
-    # Totals
-    total_bcf = float(latest_df["value_bcf"].sum())
-    avg5_bcf = float(latest_df["avg5_bcf"].sum())
-    min5_bcf = float(latest_df["min5_bcf"].sum())
-    max5_bcf = float(latest_df["max5_bcf"].sum())
-    vs_avg5_pct = (total_bcf - avg5_bcf) / avg5_bcf * 100 if avg5_bcf > 0 else 0.0
-
-    # Historical totals (last 2 years)
+    # US-48 over the last 2 years
     hist_df = db.query("""
-        SELECT week_date, SUM(value_bcf) AS total_bcf
+        SELECT week_date::VARCHAR AS week_date, value_bcf AS total_bcf
         FROM us_storage_history
-        WHERE week_date >= CURRENT_DATE - INTERVAL 2 YEAR
-        GROUP BY week_date
+        WHERE region = 'US-48' AND week_date >= CURRENT_DATE - INTERVAL 2 YEAR
         ORDER BY week_date
     """)
     history = []
@@ -3636,16 +3632,28 @@ def prices_us_gas_storage():
         float(hh_df.iloc[0]["hh_usd_mmbtu"]) if hh_df is not None and len(hh_df) > 0 else None
     )
 
+    # EU side of the transatlantic comparison
+    eu_df = db.query("""
+        SELECT gas_day::VARCHAR AS gas_day, vs_avg5_pct
+        FROM storage_latest
+        WHERE country = 'EU' AND vs_avg5_pct IS NOT NULL
+        LIMIT 1
+    """)
+    eu = eu_df.iloc[0] if not eu_df.empty else None
+
     return UsStorageResponse(
-        week_date=week_date,
-        total_bcf=round(total_bcf, 1),
-        avg5_bcf=round(avg5_bcf, 1),
-        min5_bcf=round(min5_bcf, 1),
-        max5_bcf=round(max5_bcf, 1),
-        vs_avg5_pct=round(vs_avg5_pct, 2),
+        week_date=str(total["week_date"]),
+        total_bcf=round(float(total["value_bcf"]), 1),
+        avg5_bcf=round(float(total["avg5_bcf"]), 1),
+        min5_bcf=round(float(total["min5_bcf"]), 1),
+        max5_bcf=round(float(total["max5_bcf"]), 1),
+        vs_avg5_pct=round(float(total["vs_avg5_pct"]), 2),
+        implied_fill_pct=round(float(total["implied_fill_pct"]), 2),
         regions=regions,
         history=history,
         hh_usd_mmbtu=round(hh_price, 2) if hh_price is not None else None,
+        eu_vs_avg5_pp=round(float(eu["vs_avg5_pct"]), 1) if eu is not None else None,
+        eu_gas_day=str(eu["gas_day"]) if eu is not None else None,
     )
 
 

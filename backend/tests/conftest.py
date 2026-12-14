@@ -52,6 +52,64 @@ def _seed_hedge(conn) -> None:
         conn.unregister("_h")
 
 
+# EIA's report for the week ending 2026-12-04: (value, avg5, min5, max5) in Bcf. The US-48 row
+# is EIA's own total. Its min5 and max5 are not the sums of the regional ones (3,271 and 3,978),
+# because the regions do not hit their extremes in the same year.
+US_STORAGE_LATEST = {
+    "East": (904.0, 840.1, 789.0, 914.0),
+    "Midwest": (1085.0, 1025.8, 963.0, 1115.0),
+    "Mountain": (256.0, 234.9, 178.0, 289.0),
+    "Pacific": (297.0, 271.6, 186.0, 315.0),
+    "South Central": (1269.0, 1225.5, 1155.0, 1345.0),
+    "US-48": (3811.0, 3597.7, 3325.0, 3937.0),
+}
+
+
+def _seed_us_storage(conn) -> None:
+    """us_storage_* tables as refresh.py writes them: five regions plus the US-48 aggregate."""
+    conn.execute("""
+        CREATE TABLE us_storage_latest (
+            region VARCHAR, week_date DATE, value_bcf REAL, week_change_bcf REAL,
+            yoy_bcf REAL, vs_avg5_bcf REAL, vs_avg5_pct REAL, implied_fill_pct REAL,
+            avg5_bcf REAL, min5_bcf REAL, max5_bcf REAL
+        )
+    """)
+    conn.execute("CREATE TABLE us_storage_history (region VARCHAR, week_date DATE, value_bcf REAL)")
+    conn.execute("""
+        CREATE TABLE us_storage_seasonal (
+            region VARCHAR, week_of_year SMALLINT, avg5 REAL, min5 REAL, max5 REAL
+        )
+    """)
+    # Latest Friday, so the endpoint's trailing 2-year window always holds the seeded weeks.
+    today = date.today()
+    last_week = today - timedelta(days=(today.weekday() - 4) % 7)
+    for region, (value, avg5, min5, max5) in US_STORAGE_LATEST.items():
+        conn.execute(
+            "INSERT INTO us_storage_latest VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                region,
+                last_week,
+                value,
+                -10.0,
+                50.0,
+                value - avg5,
+                (value / avg5 - 1) * 100,
+                value / max5 * 100,
+                avg5,
+                min5,
+                max5,
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO us_storage_history VALUES (?, ?, ?)",
+            [(region, last_week - timedelta(weeks=w), value + 10.0 * w) for w in range(120)],
+        )
+        conn.executemany(
+            "INSERT INTO us_storage_seasonal VALUES (?, ?, ?, ?, ?)",
+            [(region, woy, avg5, min5, max5) for woy in range(1, 54)],
+        )
+
+
 def _seed_db(path: str) -> None:
     conn = duckdb.connect(path)
 
@@ -1148,6 +1206,7 @@ def _seed_db(path: str) -> None:
             )
 
     _seed_hedge(conn)
+    _seed_us_storage(conn)
     from tests.track_record_fixture import seed_into, seeded_tables
 
     seed_into(conn, seeded_tables())

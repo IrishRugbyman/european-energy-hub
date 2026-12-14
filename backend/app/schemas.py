@@ -1979,9 +1979,12 @@ class UsStorageResponse(BaseModel):
     min5_bcf: float
     max5_bcf: float
     vs_avg5_pct: float  # % above/below 5yr avg
-    regions: list[UsStorageRegionPoint]
+    implied_fill_pct: float  # % of the 5yr max for this week of the year
+    regions: list[UsStorageRegionPoint]  # the five EIA regions, without the US-48 total
     history: list[UsStorageHistPoint]
     hh_usd_mmbtu: float | None  # latest HH price for context
+    eu_vs_avg5_pp: float | None  # EU fill minus its 5yr average, percentage points
+    eu_gas_day: str | None  # gas day of eu_vs_avg5_pp
 
 
 # Phase 74: EUA surrender calendar seasonality

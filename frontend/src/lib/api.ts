@@ -1860,9 +1860,12 @@ export interface UsStorageResponse {
   min5_bcf: number
   max5_bcf: number
   vs_avg5_pct: number
+  implied_fill_pct: number
   regions: UsStorageRegionPoint[]
   history: UsStorageHistPoint[]
   hh_usd_mmbtu: number | null
+  eu_vs_avg5_pp: number | null
+  eu_gas_day: string | null
 }
 
 // Phase 74: EUA surrender calendar seasonality

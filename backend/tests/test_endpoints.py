@@ -1,5 +1,7 @@
 """Endpoint tests against the seeded DuckDB fixture."""
 
+from datetime import date
+
 import pytest
 
 
@@ -1678,20 +1680,50 @@ def test_spreads_storage_factor_test(client):
     assert data["corr_window"] == 60
 
 
-def test_prices_us_gas_storage(client):
+def test_prices_us_gas_storage_totals_are_the_us48_row(client):
     r = client.get("/api/prices/us-gas-storage")
-    # Fixture may not have us_storage_latest; 503 is acceptable
-    if r.status_code == 503:
-        return
     assert r.status_code == 200
     data = r.json()
-    assert data["total_bcf"] > 0
-    assert "vs_avg5_pct" in data
-    assert len(data["regions"]) >= 1
-    r0 = data["regions"][0]
-    assert "region" in r0 and "value_bcf" in r0 and "avg5_bcf" in r0
-    assert isinstance(data["history"], list)
-    assert data["hh_usd_mmbtu"] is None or data["hh_usd_mmbtu"] > 0
+    # EIA's own lower-48 line for the seeded week (conftest.US_STORAGE_LATEST)
+    assert data["total_bcf"] == 3811.0
+    assert data["avg5_bcf"] == 3597.7
+    assert data["min5_bcf"] == 3325.0  # the regional minima sum to 3,271
+    assert data["max5_bcf"] == 3937.0  # the regional maxima sum to 3,978
+    assert data["vs_avg5_pct"] == pytest.approx(5.93, abs=0.005)
+    assert data["implied_fill_pct"] == pytest.approx(96.80, abs=0.005)
+    assert data["hh_usd_mmbtu"] > 0
+
+
+def test_prices_us_gas_storage_regions_exclude_the_aggregate(client):
+    regions = client.get("/api/prices/us-gas-storage").json()["regions"]
+    assert {r["region"]: r["value_bcf"] for r in regions} == {
+        "East": 904.0,
+        "Midwest": 1085.0,
+        "Mountain": 256.0,
+        "Pacific": 297.0,
+        "South Central": 1269.0,
+    }
+
+
+def test_prices_us_gas_storage_history_is_us48_with_plain_dates(client):
+    data = client.get("/api/prices/us-gas-storage").json()
+    last, prev = data["history"][-1], data["history"][-2]
+    assert (last["total_bcf"], prev["total_bcf"]) == (3811.0, 3821.0)
+    assert last["week_date"] == data["week_date"]
+    # YYYY-MM-DD only: date.fromisoformat rejects "2026-12-04 00:00:00"
+    gap = date.fromisoformat(last["week_date"]) - date.fromisoformat(prev["week_date"])
+    assert gap.days == 7
+    assert 104 <= len(data["history"]) <= 105  # trailing two years, not all 120 seeded weeks
+
+
+def test_prices_us_gas_storage_carries_the_eu_deviation(client):
+    data = client.get("/api/prices/us-gas-storage").json()
+    assert data["eu_vs_avg5_pp"] == -3.5  # storage_latest, country EU
+    assert data["eu_gas_day"] == date.today().isoformat()
+
+
+def test_prices_us_gas_storage_without_tables_is_503(empty_client):
+    assert empty_client.get("/api/prices/us-gas-storage").status_code == 503
 
 
 def test_prices_eua_seasonality(client):

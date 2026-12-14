@@ -1,5 +1,26 @@
 # Energy Hub Changelog
 
+## 2026-12-13 - /prices: US gas storage totals were doubled
+
+- `us_storage_latest` and `us_storage_history` hold the five EIA regions and EIA's US-48 total.
+  `/api/prices/us-gas-storage` summed all six rows, since phase 75. Week ending 2026-12-04, previously
+  -> now: total 7,622 -> 3,811 Bcf, 5-year average 7,195.7 -> 3,597.7, 5-year range 6,596-7,915 ->
+  3,325-3,937, surplus 426 -> 213 Bcf. The 2-year chart is halved too. The percentage against
+  the average was right (5.92 -> 5.93).
+- Totals and history now read the US-48 row. Summing the five regions would still give a wrong range
+  (3,271-3,978), because the regions do not hit their extremes in the same year.
+- `regions` holds the five regions only; US-48 is the table's total line, with a new top-level
+  `implied_fill_pct`. Dates are served as YYYY-MM-DD.
+- The page said EU storage was "-10.9pp below" its average, hardcoded in June. It now reads the
+  latest EU figure (new fields `eu_vs_avg5_pp`, `eu_gas_day`; -16.6pp on 2026-12-11), and the sentence
+  on US-to-Europe flow shows only when the EU is short and the US long (`lib/usStorage.ts`). The survey
+  is Form EIA-912, not EIA-914. A shortfall now reads "deficit".
+- The endpoint's test accepted a 503, which is all it ever got: the fixture had no `us_storage_*`
+  tables. They are seeded now, and four of the five new tests fail on the old code.
+- Old entries reconciled: phase 75's 5,670 vs 5,426 Bcf is twice the real 2,835 vs 2,713. Phase 28's
+  US-48 of 3,595 is the sum of the regions it quotes, of which 189 and 1,183 match no stored series.
+  Phase 29's 2,759 is right.
+
 ## 2026-12-13 - /track-record: corrected weather input, figures moved
 
 - Reference backtest is now run forecast-desk-0.1.0-8481a1e72390-2026-12-13, with each hour reading its
