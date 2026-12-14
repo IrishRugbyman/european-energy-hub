@@ -12,13 +12,14 @@ from __future__ import annotations
 import pandas as pd
 from loaders._base import _query, get_read_conn
 
-# EIA series ID -> display region name
+# EIA series ID -> display region name. The codes do not follow the order of the report:
+# South Central is R33, before Mountain and Pacific (ir.eia.gov/ngs/wngsr.json).
 SERIES_REGION: dict[str, str] = {
     "NW2_EPG0_SWO_R31_BCF": "East",
     "NW2_EPG0_SWO_R32_BCF": "Midwest",
-    "NW2_EPG0_SWO_R33_BCF": "Mountain",
-    "NW2_EPG0_SWO_R34_BCF": "Pacific",
-    "NW2_EPG0_SWO_R35_BCF": "South Central",
+    "NW2_EPG0_SWO_R33_BCF": "South Central",
+    "NW2_EPG0_SWO_R34_BCF": "Mountain",
+    "NW2_EPG0_SWO_R35_BCF": "Pacific",
     "NW2_EPG0_SWO_R48_BCF": "US-48",
 }
 

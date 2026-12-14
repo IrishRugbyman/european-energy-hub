@@ -36,6 +36,24 @@
   US-48 of 3,595 is the sum of the regions it quotes, of which 189 and 1,183 match no stored series.
   Phase 29's 2,759 is right.
 
+## 2026-12-13 - /us-gas: three storage regions had each other's names, states regrouped as EIA does
+
+- EIA's codes are R33 South Central, R34 Mountain, R35 Pacific (`ir.eia.gov/ngs/wngsr.json`). The app
+  had R33 as Mountain, R34 as Pacific and R35 as South Central, since phase 28. The stored stocks were
+  right. Week ending 2026-12-04, previously -> now: South Central 297 -> 1,269 Bcf, Mountain 1,269 ->
+  256, Pacific 256 -> 297. East, Midwest and the US-48 pace panel do not move.
+- The map also had 14 states in the wrong region: AL, MS and KS belong to South Central; IL, IN, KY,
+  MI, MN, MO, TN and WI to Midwest (they were in East); ND, NE and SD to Mountain. Rebuilt from EIA's
+  list (`ir.eia.gov/ngs/notes.html`). Alaska and Hawaii are no longer drawn: the report covers the
+  lower 48.
+- One map of codes to names, `SERIES_REGION` in `analytics/us_gas.py`; `build_us_gas_regions.py`
+  imports it, and now stops if a state has no geometry. Each GeoJSON region lists its `states`.
+  `tests/test_us_gas.py` pins names and states to EIA's.
+- /prices: the sentence on "Mountain and South Central regions (Gulf Coast production basins)"
+  leading on pace and price sensitivity had no analysis behind it and is gone.
+- The phase 28 entry (2026-Q2 log) quotes Mountain 1,053, Pacific 189, South Central 1,183 and US-48
+  3,595 for 2026-06-12. The database has South Central 1,053, Mountain 226, Pacific 309, US-48 2,759.
+
 ## 2026-12-13 - /track-record: corrected weather input, figures moved
 
 - Reference backtest is now run forecast-desk-0.1.0-8481a1e72390-2026-12-13, with each hour reading its

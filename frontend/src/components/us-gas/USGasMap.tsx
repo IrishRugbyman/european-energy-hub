@@ -66,7 +66,8 @@ function USGasChoroLayer({
 
   useEffect(() => {
     let cancelled = false
-    fetch('/geo/us_gas_regions.geojson')
+    // nginx serves /geo/ as immutable for 30 days: change the version when the file changes.
+    fetch('/geo/us_gas_regions.geojson?v=2026-12-13')
       .then((r) => r.json())
       .then((geojson: GeoJsonObject) => {
         if (cancelled) return

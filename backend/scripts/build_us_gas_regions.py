@@ -16,11 +16,15 @@ import sys
 import urllib.request
 from pathlib import Path
 
+# Script lives in scripts/, analytics one level up in backend/
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from analytics.us_gas import REGION_SERIES
+
 # Availability probe only. build_with_shapely imports what it needs locally.
 HAS_SHAPELY = importlib.util.find_spec("shapely") is not None
 
-# EIA gas storage region -> list of USPS 2-letter state codes.
-# Source: EIA Form 912 / WNGSR region definitions (consuming + producing regions).
+# EIA gas storage region -> USPS state codes, from ir.eia.gov/ngs/notes.html.
+# The report covers the lower 48 states and DC, so Alaska and Hawaii belong to no region.
 EIA_REGIONS: dict[str, list[str]] = {
     "East": [
         "CT",
@@ -28,49 +32,64 @@ EIA_REGIONS: dict[str, list[str]] = {
         "DE",
         "FL",
         "GA",
-        "IL",
-        "IN",
-        "KY",
-        "ME",
-        "MD",
         "MA",
-        "MI",
-        "MN",
-        "MO",
+        "MD",
+        "ME",
+        "NC",
         "NH",
         "NJ",
         "NY",
-        "NC",
         "OH",
         "PA",
         "RI",
         "SC",
-        "TN",
         "VA",
         "VT",
-        "WI",
         "WV",
-        "AL",
-        "MS",
     ],
-    "South Central": ["AR", "LA", "OK", "TX"],
-    "Midwest": ["IA", "KS", "ND", "NE", "SD"],
-    "Mountain": ["AZ", "CO", "ID", "MT", "NV", "NM", "UT", "WY"],
-    "Pacific": ["AK", "CA", "HI", "OR", "WA"],
+    "Midwest": [
+        "IA",
+        "IL",
+        "IN",
+        "KY",
+        "MI",
+        "MN",
+        "MO",
+        "TN",
+        "WI",
+    ],
+    "South Central": [
+        "AL",
+        "AR",
+        "KS",
+        "LA",
+        "MS",
+        "OK",
+        "TX",
+    ],
+    "Mountain": [
+        "AZ",
+        "CO",
+        "ID",
+        "MT",
+        "ND",
+        "NE",
+        "NM",
+        "NV",
+        "SD",
+        "UT",
+        "WY",
+    ],
+    "Pacific": [
+        "CA",
+        "OR",
+        "WA",
+    ],
 }
 
 # Reverse lookup: state code -> region
 STATE_REGION: dict[str, str] = {
     state: region for region, states in EIA_REGIONS.items() for state in states
-}
-
-# EIA series ID for each region
-REGION_SERIES: dict[str, str] = {
-    "East": "NW2_EPG0_SWO_R31_BCF",
-    "Midwest": "NW2_EPG0_SWO_R32_BCF",
-    "Mountain": "NW2_EPG0_SWO_R33_BCF",
-    "Pacific": "NW2_EPG0_SWO_R34_BCF",
-    "South Central": "NW2_EPG0_SWO_R35_BCF",
 }
 
 # Natural Earth 50m admin-1 states provinces GeoJSON (from their GitHub release)
@@ -100,19 +119,19 @@ def build_with_shapely(features_us: list[dict]) -> dict:
     from shapely.geometry import mapping, shape
     from shapely.ops import unary_union
 
-    by_region: dict[str, list] = {r: [] for r in EIA_REGIONS}
+    by_region: dict[str, dict] = {r: {} for r in EIA_REGIONS}
     for f in features_us:
         state = iso_to_usps(f["properties"])
         region = STATE_REGION.get(state or "")
         if region:
-            by_region[region].append(shape(f["geometry"]))
+            by_region[region][state] = shape(f["geometry"])
 
     out_features = []
     for region, geoms in by_region.items():
-        if not geoms:
-            print(f"WARNING: no geometries for region {region}", file=sys.stderr)
-            continue
-        dissolved = unary_union(geoms)
+        missing = sorted(set(EIA_REGIONS[region]) - geoms.keys())
+        if missing:
+            raise ValueError(f"no geometry for {missing} in region {region}")
+        dissolved = unary_union(list(geoms.values()))
         out_features.append(
             {
                 "type": "Feature",
@@ -120,6 +139,7 @@ def build_with_shapely(features_us: list[dict]) -> dict:
                     "region": region,
                     "series_id": REGION_SERIES[region],
                     "state_count": len(geoms),
+                    "states": sorted(geoms),
                 },
                 "geometry": mapping(dissolved),
             }
