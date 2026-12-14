@@ -1,5 +1,15 @@
 # Energy Hub Changelog
 
+## 2026-12-14 - /track-record: US gas storage beside the German power price
+
+- Two tabs. `?desk=gas` opens the forecast desk's weekly forecast of EIA's storage change: latest forecast
+  by region beside three simple rules, forecast against report over 104 weeks, scores live next to the
+  backtest, backtest by year. The power price tab is unchanged.
+- `analytics/track_record_gas.py` (tables `track_record_gas_weeks`, `track_record_gas_scores`),
+  `GET /api/track-record/gas-storage`. Built apart from the power tables: if one fails the other stays.
+- Live rows start on 2026-12-16; until then the tab says so and shows the backtest, labelled.
+- The analyst survey used in research is not shown: those figures are private.
+
 ## 2026-12-13 - /prices: US gas storage totals were doubled
 
 - `us_storage_latest` and `us_storage_history` hold the five EIA regions and EIA's US-48 total.

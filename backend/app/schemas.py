@@ -2615,6 +2615,60 @@ class TrackRecordExplain(BaseModel):
     available: list[TrackRecordExplainModel]  # models (desk order) that have an explanation
 
 
+class GasRecordWeek(BaseModel):
+    """One forecast of the weekly storage change (Bcf, withdrawals negative)."""
+
+    source: str  # live | backtest
+    model: str
+    region: str
+    week_ending: str
+    issued_at: str
+    release_at: str
+    status: str  # pending | scored | no_observation | issued_late
+    point: float
+    p10: float
+    p90: float
+    actual: float | None
+
+
+class GasRecordScore(BaseModel):
+    """Scores of one model over the scored weeks of one source, scope and region."""
+
+    source: str
+    scope: str  # 'all' or a year
+    region: str
+    model: str
+    first_week: str
+    last_week: str
+    n_weeks: int
+    crps: float
+    mae: float  # of the point forecast
+    bias: float  # forecast less actual
+    cov80: float
+    cov98: float
+    paired_n: int | None  # weeks shared with the baseline; None for the baseline
+    crps_diff: float | None  # model less baseline (negative = better)
+    dm_p: float | None  # None below min_paired_weeks
+
+
+class GasRecordResponse(BaseModel):
+    built_at: str | None
+    build_error: str | None
+    unit: str
+    headline: str
+    baseline: str
+    min_paired_weeks: int
+    models: list[str]
+    regions: list[str]
+    n_issued: int  # weeks with a live forecast
+    n_scored: int
+    first_issue: str | None
+    latest: list[GasRecordWeek]  # every region and model of the newest live week
+    history: list[GasRecordWeek]  # headline model, newest weeks, live replacing backtest
+    scores: list[GasRecordScore]
+    backtest_run_id: str | None
+
+
 class TrackRecordImportanceRow(BaseModel):
     family: str
     mean_abs_eur: float

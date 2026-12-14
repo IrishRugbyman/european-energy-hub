@@ -50,7 +50,7 @@ describe('searchNav', () => {
   })
   it('requires every term to match', () => {
     // US Plants also matches ('Gas-fired' in its description) but ranks below the label hit
-    expect(searchNav('us gas').map((i) => i.to)).toEqual(['/us-gas', '/us-plants'])
+    expect(searchNav('us gas').map((i) => i.to)).toEqual(['/us-gas', '/us-plants', '/track-record'])
     expect(searchNav('gas zzz')).toEqual([])
   })
   it('matches a word inside a multi-word label', () => {

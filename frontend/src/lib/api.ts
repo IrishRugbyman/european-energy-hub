@@ -1608,7 +1608,58 @@ export interface TrackRecordImportance {
   available: string[]
 }
 
+export interface GasRecordWeek {
+  source: string
+  model: string
+  region: string
+  week_ending: string
+  issued_at: string
+  release_at: string
+  status: string
+  point: number
+  p10: number
+  p90: number
+  actual: number | null
+}
+
+export interface GasRecordScore {
+  source: string
+  scope: string
+  region: string
+  model: string
+  first_week: string
+  last_week: string
+  n_weeks: number
+  crps: number
+  mae: number
+  bias: number
+  cov80: number
+  cov98: number
+  paired_n: number | null
+  crps_diff: number | null
+  dm_p: number | null
+}
+
+export interface GasRecordResponse {
+  built_at: string | null
+  build_error: string | null
+  unit: string
+  headline: string
+  baseline: string
+  min_paired_weeks: number
+  models: string[]
+  regions: string[]
+  n_issued: number
+  n_scored: number
+  first_issue: string | null
+  latest: GasRecordWeek[]
+  history: GasRecordWeek[]
+  scores: GasRecordScore[]
+  backtest_run_id: string | null
+}
+
 export const api = {
+  trackRecordGas: () => get<GasRecordResponse>('/track-record/gas-storage'),
   trackRecordExplain: (model: string | null, day: string | null) => {
     const q = [model && `model=${encodeURIComponent(model)}`, day && `day=${encodeURIComponent(day)}`].filter(Boolean)
     return get<TrackRecordExplain>(`/track-record/explain${q.length ? `?${q.join('&')}` : ''}`)

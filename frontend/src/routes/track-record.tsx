@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import {
   Area,
@@ -34,9 +34,14 @@ import {
   pairedText,
 } from '@/lib/trackRecord'
 import { cn, fmt, fmtPct } from '@/lib/utils'
+import { GasStorageRecord } from '@/components/track/GasStorageRecord'
 import { WhyThisForecast } from '@/components/track/WhyThisForecast'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 export const Route = createFileRoute('/track-record')({
+  // ?desk=gas opens the US gas storage record; anything else is the power price one
+  validateSearch: (search: Record<string, unknown>): { desk?: 'gas' } =>
+    search.desk === 'gas' ? { desk: 'gas' } : {},
   component: TrackRecordPage,
 })
 
@@ -44,6 +49,33 @@ const STALE = 15 * 60 * 1000
 const EUR = ' €/MWh'
 
 function TrackRecordPage() {
+  const { desk } = Route.useSearch()
+  const navigate = useNavigate({ from: '/track-record' })
+  return (
+    <div className="p-4 h-full overflow-y-auto">
+      <div className="max-w-6xl mx-auto space-y-4">
+        <h1 className="text-xl font-semibold">Forecast desk · track record</h1>
+        <Tabs
+          value={desk ?? 'power'}
+          onValueChange={(v) => navigate({ search: v === 'gas' ? { desk: 'gas' } : {}, replace: true })}
+        >
+          <TabsList>
+            <TabsTrigger value="power">German power price</TabsTrigger>
+            <TabsTrigger value="gas">US gas storage</TabsTrigger>
+          </TabsList>
+          <TabsContent value="power" className="mt-4">
+            <PowerPriceRecord />
+          </TabsContent>
+          <TabsContent value="gas" className="mt-4">
+            <GasStorageRecord />
+          </TabsContent>
+        </Tabs>
+      </div>
+    </div>
+  )
+}
+
+function PowerPriceRecord() {
   const summary = useQuery({ queryKey: ['track-record', 'summary'], queryFn: api.trackRecordSummary, staleTime: STALE })
   const latest = useQuery({ queryKey: ['track-record', 'latest'], queryFn: api.trackRecordLatest, staleTime: STALE })
   const days = useQuery({
@@ -54,50 +86,47 @@ function TrackRecordPage() {
   const s = summary.data
 
   return (
-    <div className="p-4 h-full overflow-y-auto">
-      <div className="max-w-6xl mx-auto space-y-4">
-        <header className="space-y-1">
-          <h1 className="text-xl font-semibold">Forecast desk · track record</h1>
-          <p className="text-sm text-muted-foreground max-w-3xl">
-            Probabilistic day-ahead price forecasts for Germany-Luxembourg, hour by hour, issued the
-            morning before the auction and logged before the price exists. The live record below
-            only counts forecasts logged in advance; the backtest is shown beside it, labelled, and
-            never mixed into it.
-          </p>
-          {s && (
-            <p className="text-xs text-muted-foreground" data-testid="live-status">
-              {liveLabel(s)}
-              {s.n_pending > 0 && ` · ${s.n_pending} waiting for their auction`}
-              {s.built_at && ` · table built ${s.built_at.slice(0, 16).replace('T', ' ')} UTC`}
-            </p>
-          )}
-        </header>
-
-        {summary.isLoading && <p className="text-sm text-muted-foreground">Loading the track record...</p>}
-        {summary.error && <p className="text-sm text-destructive">Could not load the track record: {String(summary.error)}</p>}
-        {s?.build_error && (
-          <p className="text-sm text-destructive border border-destructive/40 rounded-md p-3" role="alert">
-            The last refresh could not build the track record ({s.build_error}). An empty table below
-            does not mean that no forecast was issued.
-          </p>
-        )}
-
+    <div className="space-y-4">
+      <header className="space-y-1">
+        <p className="text-sm text-muted-foreground max-w-3xl">
+          Probabilistic day-ahead price forecasts for Germany-Luxembourg, hour by hour, issued the
+          morning before the auction and logged before the price exists. The live record below
+          only counts forecasts logged in advance; the backtest is shown beside it, labelled, and
+          never mixed into it.
+        </p>
         {s && (
-          <>
-            <LatestForecast
-              models={latest.data?.models ?? []}
-              loading={latest.isLoading}
-              error={latest.error}
-            />
-            <WhyThisForecast />
-            <MetricsTable s={s} />
-            <CumulativeCrps s={s} />
-            <BacktestYears s={s} />
-            <RecentDays days={days.data?.days ?? []} total={days.data?.total ?? 0} loading={days.isLoading} />
-            <Methods s={s} />
-          </>
+          <p className="text-xs text-muted-foreground" data-testid="live-status">
+            {liveLabel(s)}
+            {s.n_pending > 0 && ` · ${s.n_pending} waiting for their auction`}
+            {s.built_at && ` · table built ${s.built_at.slice(0, 16).replace('T', ' ')} UTC`}
+          </p>
         )}
-      </div>
+      </header>
+
+      {summary.isLoading && <p className="text-sm text-muted-foreground">Loading the track record...</p>}
+      {summary.error && <p className="text-sm text-destructive">Could not load the track record: {String(summary.error)}</p>}
+      {s?.build_error && (
+        <p className="text-sm text-destructive border border-destructive/40 rounded-md p-3" role="alert">
+          The last refresh could not build the track record ({s.build_error}). An empty table below
+          does not mean that no forecast was issued.
+        </p>
+      )}
+
+      {s && (
+        <>
+          <LatestForecast
+            models={latest.data?.models ?? []}
+            loading={latest.isLoading}
+            error={latest.error}
+          />
+          <WhyThisForecast />
+          <MetricsTable s={s} />
+          <CumulativeCrps s={s} />
+          <BacktestYears s={s} />
+          <RecentDays days={days.data?.days ?? []} total={days.data?.total ?? 0} loading={days.isLoading} />
+          <Methods s={s} />
+        </>
+      )}
     </div>
   )
 }

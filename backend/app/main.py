@@ -24,6 +24,12 @@ from analytics.track_record import PROJECT as TR_PROJECT
 from analytics.track_record import SUBJECT as TR_SUBJECT
 from analytics.track_record import SUBSETS as TR_SUBSETS
 from analytics.track_record import TARGET as TR_TARGET
+from analytics.track_record_gas import BASELINE as GR_BASELINE
+from analytics.track_record_gas import HEADLINE as GR_HEADLINE
+from analytics.track_record_gas import MIN_PAIRED_WEEKS as GR_MIN_PAIRED_WEEKS
+from analytics.track_record_gas import MODELS as GR_MODELS
+from analytics.track_record_gas import REGIONS as GR_REGIONS
+from analytics.track_record_gas import UNIT as GR_UNIT
 from da_fair_value.fundamental import FUNDAMENTAL_ZONES
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -113,6 +119,9 @@ from .schemas import (
     GasPowerPassThroughResponse,
     GasPriceScatterResponse,
     GasPriceScatterRow,
+    GasRecordResponse,
+    GasRecordScore,
+    GasRecordWeek,
     GasYearTrack,
     GbmImportanceRow,
     GbmModelResponse,
@@ -2279,6 +2288,77 @@ def track_record_latest():
             )
         )
     return TrackRecordLatest(built_at=_meta_val("refreshed_at_track_record"), models=out)
+
+
+GR_HISTORY_WEEKS = 104
+
+
+def _gas_weeks(df: pd.DataFrame) -> list[GasRecordWeek]:
+    return [
+        GasRecordWeek(
+            **{k: str(getattr(r, k)) for k in ("source", "model", "region", "status")},
+            week_ending=str(pd.Timestamp(r.week_ending).date()),
+            issued_at=str(r.issued_at),
+            release_at=str(r.release_at),
+            point=float(r.point),
+            p10=float(r.p10),
+            p90=float(r.p90),
+            actual=_float(r.actual),
+        )
+        for r in df.itertuples(index=False)
+    ]
+
+
+@app.get("/api/track-record/gas-storage", response_model=GasRecordResponse)
+def track_record_gas_storage():
+    """US weekly gas storage forecast: newest forecast, recent weeks, live and backtest scores."""
+    live = db.query(
+        "SELECT * FROM track_record_gas_weeks WHERE source = 'live' ORDER BY week_ending DESC"
+    )
+    history = db.query(
+        "SELECT * FROM track_record_gas_weeks WHERE model = ? QUALIFY row_number() OVER "
+        "(PARTITION BY region, week_ending ORDER BY source DESC) = 1 "  # 'live' sorts last
+        "AND dense_rank() OVER (ORDER BY week_ending DESC) <= ? ORDER BY region, week_ending",
+        [GR_HEADLINE, GR_HISTORY_WEEKS],
+    )
+    scores = db.query("SELECT * FROM track_record_gas_scores ORDER BY source, scope")
+    run_id = db.scalar("SELECT max(run_id) FROM track_record_gas_weeks WHERE source = 'backtest'")
+    main_live = live[live["model"] == GR_HEADLINE] if not live.empty else live
+    latest = live[live["week_ending"] == live["week_ending"].iloc[0]] if not live.empty else live
+    rank = {m: i for i, m in enumerate(GR_MODELS)}
+    if not scores.empty:
+        scores = scores.sort_values("model", key=lambda s: s.map(rank), kind="stable")
+    return GasRecordResponse(
+        built_at=_meta_val("refreshed_at_track_record"),
+        build_error=_meta_val("track_record_gas_build_error") or None,
+        unit=GR_UNIT,
+        headline=GR_HEADLINE,
+        baseline=GR_BASELINE,
+        min_paired_weeks=GR_MIN_PAIRED_WEEKS,
+        models=list(GR_MODELS),
+        regions=list(GR_REGIONS),
+        n_issued=0 if live.empty else int(main_live["week_ending"].nunique()),
+        n_scored=0
+        if live.empty
+        else int(main_live.loc[main_live["status"] == "scored", "week_ending"].nunique()),
+        first_issue=None if live.empty else str(live["issued_at"].min()),
+        latest=_gas_weeks(latest),
+        history=_gas_weeks(history),
+        scores=[
+            GasRecordScore(
+                **{k: str(getattr(r, k)) for k in ("source", "scope", "region", "model")},
+                first_week=str(pd.Timestamp(r.first_week).date()),
+                last_week=str(pd.Timestamp(r.last_week).date()),
+                n_weeks=int(r.n_weeks),
+                paired_n=_tr_int(r.paired_n),
+                **{k: float(getattr(r, k)) for k in ("crps", "mae", "bias", "cov80", "cov98")},
+                crps_diff=_float(r.crps_diff),
+                dm_p=_float(r.dm_p),
+            )
+            for r in scores.itertuples(index=False)
+        ],
+        backtest_run_id=run_id,
+    )
 
 
 #: The headline model, then the previous one (until the first blend row reaches the snapshot).

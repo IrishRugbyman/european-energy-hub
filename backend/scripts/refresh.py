@@ -55,6 +55,8 @@ from analytics.power import build_power_correlations, build_power_tables
 from analytics.spreads import build_spreads_tables
 from analytics.track_record import TABLE_SCHEMAS as TRACK_RECORD_SCHEMAS
 from analytics.track_record import build_track_record_tables, empty_tables
+from analytics.track_record_gas import TABLE_SCHEMAS as GAS_RECORD_SCHEMAS
+from analytics.track_record_gas import build_gas_record_tables
 from analytics.us_gas import build_us_storage_tables
 from analytics.us_plants import build_us_plants_table
 from analytics.us_power import build_us_power_tables
@@ -231,6 +233,13 @@ def rebuild(skip_ingest: bool = False) -> None:
         track_record_error = repr(exc)  # a ledger or scoring problem must not take the refresh down
         logger.warning(f"track record failed, tables left empty: {exc!r}")
         track_record_tables = empty_tables()
+    gas_record_error = ""
+    try:
+        gas_record_tables = build_gas_record_tables()
+    except Exception as exc:
+        gas_record_error = repr(exc)
+        logger.warning(f"gas storage record failed, tables left empty: {exc!r}")
+        gas_record_tables = {}
 
     logger.info("Building cross-border flows from market_data (PostgreSQL)...")
     flows_tables = build_flows_tables()
@@ -295,6 +304,7 @@ def rebuild(skip_ingest: bool = False) -> None:
         _write_spreads(conn, spreads_tables)
         _write_hedge(conn, hedge_tables)
         _write_track_record(conn, track_record_tables)
+        _write_track_record(conn, gas_record_tables, GAS_RECORD_SCHEMAS)
         _write_flows(conn, flows_tables)
         _write_generation(conn, generation_tables)
         _write_island(conn, island_tables)
@@ -340,6 +350,10 @@ def rebuild(skip_ingest: bool = False) -> None:
         conn.execute(
             "INSERT OR REPLACE INTO meta VALUES (?, ?)",
             ["track_record_build_error", track_record_error],
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+            ["track_record_gas_build_error", gas_record_error],
         )
         conn.execute("COMMIT")
     except Exception:
@@ -751,10 +765,12 @@ def _write_hedge(conn: duckdb.DuckDBPyConnection, tables: dict) -> None:
     logger.info(f"hedge: {counts or 'no data'}")
 
 
-def _write_track_record(conn: duckdb.DuckDBPyConnection, tables: dict) -> None:
+def _write_track_record(
+    conn: duckdb.DuckDBPyConnection, tables: dict, schemas: dict[str, str] = TRACK_RECORD_SCHEMAS
+) -> None:
     """Forecast-desk track-record tables; always created, empty before the first scored day."""
     counts = {}
-    for name, cols in TRACK_RECORD_SCHEMAS.items():
+    for name, cols in schemas.items():
         conn.execute(f"CREATE OR REPLACE TABLE {name} ({cols})")
         df = tables.get(name)
         if df is not None and not df.empty:
