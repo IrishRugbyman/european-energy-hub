@@ -22,11 +22,14 @@ import {
   MODEL_COLORS,
   MODEL_INFO,
   backtestLabel,
+  EVIDENCE_LEVEL,
   backtestPairedText,
   cumulativeCrps,
+  evidenceText,
   fanHitRate,
   fanRows,
   fmtCov,
+  fmtEvalue,
   liveLabel,
   metricRows,
   modelLabel,
@@ -121,6 +124,7 @@ function PowerPriceRecord() {
           />
           <WhyThisForecast />
           <MetricsTable s={s} />
+          <Evidence s={s} />
           <CumulativeCrps s={s} />
           <BacktestYears s={s} />
           <RecentDays days={days.data?.days ?? []} total={days.data?.total ?? 0} loading={days.isLoading} />
@@ -222,6 +226,11 @@ const METRIC_COLS: { key: 'crps' | 'pinball' | 'mae' | 'bias' | 'cov80' | 'cov90
   { key: 'cov80', label: 'Cov 80', cov: true },
   { key: 'cov90', label: 'Cov 90', cov: true },
 ]
+/** Shown for the backtest only: a few live days hold too few extreme hours to score the tails. */
+const TAIL_COLS: { key: 'scarcity' | 'below_zero'; label: string }[] = [
+  { key: 'scarcity', label: 'Scarcity' },
+  { key: 'below_zero', label: 'Below 0' },
+]
 
 function MetricsTable({ s }: { s: TrackRecordSummary }) {
   const rows = useMemo(() => metricRows(s), [s])
@@ -234,7 +243,10 @@ function MetricsTable({ s }: { s: TrackRecordSummary }) {
           CRPS, pinball, MAE (of the median) and bias in €/MWh, hours pooled; lower is better.
           Coverage is the share of hours inside the central 80 % and 90 % interval and should sit
           near its level. The last column is the mean CRPS difference to the naive baseline on days
-          both logged, with a Diebold-Mariano test once {s.min_paired_days} days are paired.
+          both logged, with a Diebold-Mariano test once {s.min_paired_days} days are paired. Scarcity and
+          Below 0 are the share of the CRPS that comes from prices above {s.scarcity_multiple} times the
+          cost of gas power, and from prices below zero. Each row covers its own days, so compare tail
+          scores only between rows with the same number of days.
         </CardDescription>
       </CardHeader>
       <CardContent className="overflow-x-auto">
@@ -245,14 +257,13 @@ function MetricsTable({ s }: { s: TrackRecordSummary }) {
               <th colSpan={nCols} className="text-left font-medium text-foreground pb-1 border-l border-border pl-2">
                 {liveLabel(s)}
               </th>
-              <th colSpan={nCols} className="text-left font-medium text-foreground pb-1 border-l border-border pl-2">
+              <th colSpan={nCols + TAIL_COLS.length} className="text-left font-medium text-foreground pb-1 border-l border-border pl-2">
                 {backtestLabel(s.backtest)}
               </th>
             </tr>
             <tr className="text-xs text-muted-foreground border-b border-border">
-              {[0, 1].map((g) => (
-                <ColumnHeads key={g} first />
-              ))}
+              <ColumnHeads first />
+              <ColumnHeads first tails />
             </tr>
           </thead>
           <tbody className="font-mono">
@@ -276,6 +287,9 @@ function MetricsTable({ s }: { s: TrackRecordSummary }) {
                   <td key={c.key} className="py-1.5 px-2 text-right">
                     {c.cov ? fmtCov(backtest?.[c.key]) : fmt(backtest?.[c.key], 1)}
                   </td>
+                ))}
+                {TAIL_COLS.map((c) => (
+                  <td key={c.key} className="py-1.5 px-2 text-right">{fmt(backtest?.[c.key], 2)}</td>
                 ))}
                 <td className="py-1.5 px-2 text-left font-sans text-xs">
                   {backtest ? backtestPairedText(backtest, model === s.baseline) : '--'}
@@ -302,15 +316,70 @@ function MetricsTable({ s }: { s: TrackRecordSummary }) {
   )
 }
 
-function ColumnHeads({ first }: { first?: boolean }) {
+function ColumnHeads({ first, tails }: { first?: boolean; tails?: boolean }) {
   return (
     <>
       <th className={cn('px-2 py-1 text-right font-normal', first && 'border-l border-border')}>Days</th>
       {METRIC_COLS.map((c) => (
         <th key={c.key} className="px-2 py-1 text-right font-normal">{c.label}</th>
       ))}
+      {tails &&
+        TAIL_COLS.map((c) => (
+          <th key={c.key} className="px-2 py-1 text-right font-normal whitespace-nowrap">{c.label}</th>
+        ))}
       <th className="px-2 py-1 text-left font-normal">CRPS vs naive</th>
     </>
+  )
+}
+
+// ---------------------------------------------------------------- live evidence
+
+function Evidence({ s }: { s: TrackRecordSummary }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Live evidence so far</CardTitle>
+        <CardDescription>
+          The evidence value starts at 1, rises on days the first model scores better and falls on days
+          it scores worse. If that model were never expected to be better, the value would have at most
+          a 5 % chance of ever reaching {EVIDENCE_LEVEL}, however often one looks: unlike a p-value, it
+          can be read every day. Below {EVIDENCE_LEVEL} means too little evidence, not that the models
+          are equal.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="overflow-x-auto">
+        {s.evidence.length === 0 ? (
+          <p className="text-sm text-muted-foreground" data-testid="evidence-empty">
+            It starts with the first day on which both models of a comparison are scored.
+          </p>
+        ) : (
+          <table className="w-full text-sm" data-testid="evidence-table">
+            <thead>
+              <tr className="text-xs text-muted-foreground border-b border-border">
+                <th className="text-left font-normal py-1 pr-3">Is this model better</th>
+                <th className="text-left font-normal pr-3">than this one?</th>
+                <th className="text-right font-normal px-2">Days</th>
+                <th className="text-right font-normal px-2">CRPS difference</th>
+                <th className="text-right font-normal px-2">Evidence value</th>
+                <th className="text-left font-normal px-2">Reading</th>
+              </tr>
+            </thead>
+            <tbody className="font-mono">
+              {s.evidence.map((e) => (
+                <tr key={`${e.model}-${e.reference}`} className="border-b border-border/50">
+                  <td className="py-1.5 pr-3 font-sans">{modelLabel(e.model)}</td>
+                  <td className="pr-3 font-sans">{modelLabel(e.reference)}</td>
+                  <td className="px-2 text-right">{e.n_days}</td>
+                  <td className="px-2 text-right">{e.crps_diff > 0 ? '+' : ''}{fmt(e.crps_diff, 2)}</td>
+                  <td className="px-2 text-right whitespace-nowrap">{fmtEvalue(e.evalue)} of {EVIDENCE_LEVEL}</td>
+                  <td className="px-2 font-sans text-xs">{evidenceText(e)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -492,6 +561,13 @@ function Methods({ s }: { s: TrackRecordSummary }) {
           <span className="text-foreground">Scores.</span> CRPS and pinball loss average the quantile
           loss over hours; the comparison with the naive baseline is a Diebold-Mariano test on the
           daily CRPS difference, run only on days both models logged and not before {s.min_paired_days} such days.
+        </p>
+        <p>
+          <span className="text-foreground">Tail scores.</span> Scoring a model only on the hours that
+          turned out expensive is misleading: it punishes even a perfect forecast and rewards one that
+          is always high. Scarcity and Below 0 score every hour instead, counting only the part of the
+          price beyond a threshold known when the forecast was issued: {s.scarcity_multiple} times the
+          cost of power from gas (fuel and carbon at the latest close before the issue), and zero.
         </p>
         <p>
           <span className="text-foreground">What is known before the auction.</span> ENTSO-E's

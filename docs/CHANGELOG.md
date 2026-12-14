@@ -1,5 +1,23 @@
 # Energy Hub Changelog
 
+## 2026-12-14 - /track-record: tail scores, live evidence value, challenger
+
+- "Price spikes" (the 5% dearest hours, picked by the outcome) is gone. Scarcity replaces it: price above
+  1.5 x the gas SRMC known at the issue (TTF and EUA closes of D-2). For the headline blend, 716 -> 748 hours.
+  The SRMC equals the desk's own on all 798 backtest days.
+- Backtest table: two tail scores over every hour (threshold-weighted CRPS), above the scarcity cut and below
+  zero. A delivery day without an SRMC leaves scarcity empty, never averaged over fewer days.
+- New table `track_record_evidence`: an e-value on the daily live CRPS, which may be read every day (20 is
+  evidence at 5%). Headline against naive 1.32 after 2 days, challenger against headline 1.26 after 1; equal
+  to `desk live-compare`.
+- `blend_wx2_hb` (challenger) is listed; its seven components have names in the ledger instead of raw codes.
+- Two descriptions leaned on the old hour selection and are corrected:
+  - LightGBM against the calendar weather model: previously "all of it on price spikes (-16%) and
+    negative-price hours (-26%)", now scarcity -5% (p = 0.46) and below zero -16% (p = 0.06). Its overall
+    p-value, previously 0.016 (no lags), is now 0.045 (7 lags, as in the desk's gate).
+  - Headline blend: previously "the gain is on ordinary and negative-price hours", now on ordinary prices
+    only (scarcity -1.0%, p = 0.52; below zero -0.3%, p = 0.94).
+
 ## 2026-12-14 - /track-record: the German tab counted forecasts as days
 
 - The header said "25 days scored". That was 25 forecasts, one per model and day; the correct value is 3

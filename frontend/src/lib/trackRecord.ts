@@ -3,6 +3,7 @@
 import type {
   TrackRecordBacktest,
   TrackRecordBlendWeights,
+  TrackRecordEvidence,
   TrackRecordExplainHour,
   TrackRecordImportanceSubset,
   TrackRecordFanHour,
@@ -17,6 +18,9 @@ export interface ModelInfo {
   label: string
   desc: string
 }
+
+const COMPONENT_WX2 =
+  'A building block of the challenger blend, logged from 2026-12-14 so the blend can be rebuilt. Same model as its namesake, with wind and solar output averaged over ECMWF and ICON-EU. Not in the accuracy table.'
 
 export const MODEL_INFO: Record<string, ModelInfo> = {
   naive_d1: { label: 'Naive D-1', desc: 'Same hour yesterday. The baseline every model is compared with.' },
@@ -39,7 +43,7 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
   },
   gbm_wx: {
     label: 'LightGBM + weather + German calendar (challenger)',
-    desc: "Gradient-boosted trees on the same inputs, target and error construction as the calendar weather model, with monotone constraints (price rises with residual load, falls with wind and solar). Backtest CRPS 12.71 vs 13.24 (-4.0%, Diebold-Mariano p = 0.016), all of it on price spikes (-16%) and negative-price hours (-26%). Issued at 10:50 from 2026-12-12 as a challenger: it failed the gate's holiday clause (holidays, bridges and days next to a holiday: 13.53 vs 12.71 for the plain weather model), so it is not the headline model. It enters the headline blend through its calibrated version.",
+    desc: "Gradient-boosted trees on the same inputs, target and error construction as the calendar weather model, with monotone constraints (price rises with residual load, falls with wind and solar). Backtest CRPS 12.71 vs 13.24 (-4.0%, Diebold-Mariano p = 0.045). Below zero its score is 16% lower (p = 0.06) and on scarcity 5% lower (p = 0.46): neither is significant alone. Issued at 10:50 from 2026-12-12 as a challenger: it failed the gate's holiday clause (holidays, bridges and days next to a holiday: 13.53 vs 12.71 for the plain weather model), so it is not the headline model. It enters the headline blend through its calibrated version.",
   },
   gbm_wx_q: {
     label: 'LightGBM direct quantiles',
@@ -95,8 +99,19 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
   },
   blend_wx_hb: {
     label: 'Blend of three calibrated models (headline)',
-    desc: "The calibrated calendar weather model, the calibrated LightGBM model and the wider-tail direct-quantile model, mixed per quantile level and block of hours. The weights are those that gave the lowest pinball loss over the previous 365 days, only days before the one forecast. On the 596 days both cover, CRPS 11.41 vs 11.54 for its best component (-1.2%, Diebold-Mariano p = 0.010); the gain is on ordinary and negative-price hours, not on price spikes. The backtest columns cover each model's own days, and the blend's start three months later, so compare CRPS across rows with care. Issued at 10:50 from 2026-12-13. If a component is missing, no blend is issued that day.",
+    desc: "The calibrated calendar weather model, the calibrated LightGBM model and the wider-tail direct-quantile model, mixed per quantile level and block of hours. The weights are those that gave the lowest pinball loss over the previous 365 days, only days before the one forecast. On the 596 days both cover, CRPS 11.41 vs 11.54 for its best component (-1.2%, Diebold-Mariano p = 0.010); the gain is on ordinary prices: neither tail score moves (scarcity -1.0%, p = 0.52; below zero -0.3%, p = 0.94). The backtest columns cover each model's own days, and the blend's start three months later, so compare CRPS across rows with care. Issued at 10:50 from 2026-12-13. If a component is missing, no blend is issued that day.",
   },
+  blend_wx2_hb: {
+    label: 'Blend with two weather models (challenger)',
+    desc: 'The headline blend with its wind and solar output averaged over two weather models (ECMWF and ICON-EU) instead of ECMWF alone. On the 590 days both cover, CRPS 11.01 vs 11.40 (-3.5%, Diebold-Mariano p < 0.001); scarcity -3.2% (p = 0.08), below zero +0.7% (p = 0.54). Issued at 10:50 from 2026-12-14 beside the headline, which it can replace only on its live record: the decision is due after 60 shared live days.',
+  },
+  fund_wx2_dt: { label: 'Fundamental + two weather models + calendar', desc: COMPONENT_WX2 },
+  fund_wx2_dt_cal: { label: 'Fundamental + two weather models + calendar, calibrated', desc: COMPONENT_WX2 },
+  gbm_wx2: { label: 'LightGBM + two weather models', desc: COMPONENT_WX2 },
+  gbm_wx2_cal: { label: 'LightGBM + two weather models, calibrated', desc: COMPONENT_WX2 },
+  gbm_wx2_q: { label: 'LightGBM direct quantiles, two weather models', desc: COMPONENT_WX2 },
+  gbm_wx2_q_cal: { label: 'LightGBM direct quantiles, two weather models, calibrated', desc: COMPONENT_WX2 },
+  gbm_wx2_q_cal_xs: { label: 'LightGBM direct quantiles, two weather models, calibrated, wider far tails', desc: COMPONENT_WX2 },
   fund_d1fc_cal: {
     label: 'Fundamental + D+1 forecasts, calibrated (backtest only)',
     desc: 'The D+1-forecast model with the same calibration. Backtest only: not yet issued live.',
@@ -122,6 +137,7 @@ export const MODEL_COLORS: Record<string, string> = {
   gbm_wx_q_cal: 'hsl(15 85% 74%)',
   gbm_wx_q_cal_xs: 'hsl(15 55% 45%)',
   blend_wx_hb: 'hsl(95 65% 55%)',
+  blend_wx2_hb: 'hsl(60 80% 50%)',
   stack_wx: 'hsl(170 65% 48%)',
   fund_wx_h: 'hsl(250 50% 70%)',
   gbm_wx_h: 'hsl(330 55% 70%)',
@@ -192,6 +208,25 @@ export function backtestPairedText(r: Pick<TrackRecordBacktest, 'paired_n' | 'cr
   if (isBaseline) return 'baseline'
   if (r.crps_diff == null || r.dm_stat == null) return `n too small (${r.paired_n ?? 0} paired days)`
   return `${sign(r.crps_diff, 2)} (DM ${sign(r.dm_stat, 1)}, ${fmtP(r.dm_p)})`
+}
+
+/** E-value at which the evidence counts, at the 5% level (1 / 0.05), whenever it is read. */
+export const EVIDENCE_LEVEL = 20
+
+/** What an e-value says so far. Once it has reached the level the finding stands, even if it falls back. */
+export function evidenceText(e: Pick<TrackRecordEvidence, 'evalue' | 'evalue_max'>): string {
+  if (e.evalue_max >= EVIDENCE_LEVEL) {
+    return e.evalue >= EVIDENCE_LEVEL ? 'better, shown live' : `better, shown live (peak ${fmtEvalue(e.evalue_max)})`
+  }
+  return 'not enough evidence yet'
+}
+
+/** Two decimals below 10, then fewer; it can grow very large. Rounds down, so 19.97 never reads 20. */
+export function fmtEvalue(v: number): string {
+  if (v >= 1e6) return 'over 1,000,000'
+  const d = v < 10 ? 2 : v < 100 ? 1 : 0
+  const k = 10 ** d
+  return (Math.floor(v * k + 1e-9) / k).toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d })
 }
 
 export interface MetricRow {
@@ -335,7 +370,7 @@ export const SUBSET_LABELS: Record<string, string> = {
   holiday: 'Public holidays',
   bridge: 'Bridge days',
   next_to_holiday: 'Days next to a holiday',
-  spike: 'Price spikes (top 5% of hours)',
+  scarcity: 'Scarcity (price above 1.5 x gas cost)',
   negative: 'Negative prices',
 }
 export const subsetLabel = (s: string): string => SUBSET_LABELS[s] ?? s

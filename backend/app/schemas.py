@@ -2503,10 +2503,25 @@ class TrackRecordBacktest(BaseModel):
     cov80: float | None
     cov90: float | None
     cov98: float | None
+    scarcity: float | None  # CRPS of the part above scarcity_multiple x the gas SRMC at issue
+    below_zero: float | None  # CRPS of the part below 0 EUR/MWh
     paired_n: int | None
     crps_diff: float | None
     dm_stat: float | None
     dm_p: float | None
+
+
+class TrackRecordEvidence(BaseModel):
+    """Live evidence that ``model`` beats ``reference``: an e-value, readable on any day."""
+
+    model: str
+    reference: str
+    n_days: int
+    first_day: str | None
+    last_day: str | None
+    crps_diff: float  # mean per-day CRPS, model minus reference (negative = better)
+    evalue: float  # starts at 1; reaches 20 with probability <= 5% if never expected to be better
+    evalue_max: float  # highest value so far
 
 
 class TrackRecordPairedPoint(BaseModel):
@@ -2523,6 +2538,7 @@ class TrackRecordSummary(BaseModel):
     subject: str
     baseline: str
     min_paired_days: int
+    scarcity_multiple: float  # of the gas SRMC known at issue: the threshold of `scarcity`
     models: list[str]
     n_logged: int  # every ledger row of the desk
     n_scored: int  # scored rows, one per model and delivery day
@@ -2530,6 +2546,7 @@ class TrackRecordSummary(BaseModel):
     n_pending: int
     first_issue: str | None  # when the live record starts
     live: list[TrackRecordLive]
+    evidence: list[TrackRecordEvidence]  # live only; a pair with no common scored day is absent
     backtest: list[TrackRecordBacktest]  # scope 'all'
     backtest_years: list[TrackRecordBacktest]  # one row per (year, model)
     backtest_run_id: str | None
@@ -2677,7 +2694,7 @@ class TrackRecordImportanceRow(BaseModel):
 
 
 class TrackRecordImportanceSubset(BaseModel):
-    subset: str  # all | working | ... | spike | negative | a delivery year
+    subset: str  # all | working | ... | scarcity | negative | a delivery year
     n_hours: int
     rows: list[TrackRecordImportanceRow]  # in family order
 

@@ -303,7 +303,7 @@ function Importance() {
             </div>
             <p className="text-xs text-muted-foreground">
               {subsetLabel(current.subset)}: {current.n_hours.toLocaleString('en-GB')} hours of {modelLabel(d.model ?? '')}.
-              Subsets overlap (a price spike can fall on a working day).
+              Subsets overlap (scarcity can fall on a working day).
             </p>
           </>
         )}

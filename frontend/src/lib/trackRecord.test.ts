@@ -5,12 +5,14 @@ import {
   backtestPairedText,
   blendShares,
   cumulativeCrps,
+  evidenceText,
   explainTerms,
   familyColor,
   familyLabel,
   FAMILY_INFO,
   fanHitRate,
   fanRows,
+  fmtEvalue,
   fmtP,
   hourLabels,
   importanceBars,
@@ -57,6 +59,8 @@ const bt = (model: string, first: string, last: string): TrackRecordBacktest => 
   model,
   run_id: 'r',
   code_hash: 'h',
+  scarcity: 2,
+  below_zero: 0.7,
   first_day: first,
   last_day: last,
   n_days: 10,
@@ -208,6 +212,32 @@ describe('calibrated models (forecast-desk v1.1)', () => {
   })
 })
 
+describe('live evidence', () => {
+  it('never rounds a value up to the level it has not reached', () => {
+    expect(fmtEvalue(1.3166)).toBe('1.31')
+    expect(fmtEvalue(1.26)).toBe('1.26')
+    expect(fmtEvalue(19.97)).toBe('19.9')
+    expect(fmtEvalue(20)).toBe('20.0')
+    expect(fmtEvalue(1234.9)).toBe('1,234')
+    expect(fmtEvalue(3e9)).toBe('over 1,000,000')
+  })
+  it('reads the peak: a finding stands after the value falls back, and says so', () => {
+    expect(evidenceText({ evalue: 1.3, evalue_max: 1.3 })).toBe('not enough evidence yet')
+    expect(evidenceText({ evalue: 19.97, evalue_max: 19.97 })).toBe('not enough evidence yet')
+    expect(evidenceText({ evalue: 20, evalue_max: 20 })).toBe('better, shown live')
+    expect(evidenceText({ evalue: 12, evalue_max: 25.04 })).toBe('better, shown live (peak 25.0)')
+  })
+})
+
+describe('challenger blend', () => {
+  it('has a label and a colour apart from the headline, and its building blocks are named', () => {
+    expect(modelLabel('blend_wx2_hb')).toMatch(/challenger/)
+    expect(MODEL_COLORS.blend_wx2_hb).not.toBe(MODEL_COLORS.blend_wx_hb)
+    for (const m of ['fund_wx2_dt', 'fund_wx2_dt_cal', 'gbm_wx2', 'gbm_wx2_cal', 'gbm_wx2_q', 'gbm_wx2_q_cal', 'gbm_wx2_q_cal_xs'])
+      expect(modelLabel(m)).not.toBe(m)
+  })
+})
+
 // ---------------------------------------------------------------- why this forecast
 
 describe('explanation maths', () => {
@@ -287,6 +317,7 @@ describe('explanation maths', () => {
     expect(familyLabel('mystery')).toBe('mystery')
     expect(familyColor('mystery')).toMatch(/^hsl/)
     expect(subsetLabel('2025')).toBe('2025')
+    expect(subsetLabel('scarcity')).toMatch(/gas cost/)
     expect(subsetLabel('next_to_holiday')).toBe('Days next to a holiday')
   })
 

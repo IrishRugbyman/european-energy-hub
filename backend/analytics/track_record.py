@@ -23,7 +23,15 @@ tables for ``refresh.py`` to persist (schemas in ``TABLE_SCHEMAS``):
   Explanations are only read here, never computed or fitted.
 * ``track_record_backtest``: the stored reference backtest (latest run only), overall
   (``scope = 'all'``) and per delivery year, with run id and code hash. The backtest is
-  reconstructed history, never mixed into the live rows.
+  reconstructed history, never mixed into the live rows. Two columns score the tails, see below.
+* ``track_record_evidence``: for each of ``EVIDENCE_PAIRS``, the live evidence that the first
+  model beats the second (an e-value: it may be read every day, unlike a p-value).
+
+**The tails are never picked by the outcome.** ``scarcity`` and ``below_zero`` are
+threshold-weighted CRPS over every hour: the part of the price above ``SCARCITY_MULTIPLE`` x the
+gas SRMC known when the forecast was issued, and the part below 0 EUR/MWh. The CRPS on the hours
+that turned out dear would punish a perfect forecast and reward one that is always high. The
+``scarcity`` importance subset uses the same threshold (it describes hours, it scores nothing).
 
 Both summaries pool hours (every hour of every scored day weighs the same, as in
 ``quant_lib.forecast.score_pairs``) over a model's OWN days; the DM test pairs on the days
@@ -48,7 +56,8 @@ SUBJECT = "DE-LU"
 #: table and in no live row, except those the desk issues live, their map fitted on the model's
 #: own past forecasts: ``gbm_wx_q_cal`` from 2026-12-12 and, from 2026-12-13, ``gbm_wx_q_cal_xs``
 #: (same map, far tails extended), ``fund_wx_dt_cal`` and ``gbm_wx_cal``. The last three are the
-#: components of ``blend_wx_hb``, the headline model from that day (phase 8).
+#: components of ``blend_wx_hb``, the headline model from that day (phase 8). ``blend_wx2_hb`` is its
+#: challenger, issued from 2026-12-14; its own components are in the ledger but not listed here.
 MODELS: tuple[str, ...] = (
     "naive_d1",
     "snaive_d7",
@@ -71,12 +80,23 @@ MODELS: tuple[str, ...] = (
     "gbm_wx_q_cal",
     "gbm_wx_q_cal_xs",
     "blend_wx_hb",
+    "blend_wx2_hb",
     "fund_d1fc_cal",
 )
 BASELINE = "naive_d1"
 #: Paired days needed before a DM test is shown (below it the page says "n too small").
 MIN_PAIRED_DAYS = 20
 COVERAGES = (0.5, 0.8, 0.9, 0.98)
+#: ``(model, reference)`` pairs of the live evidence table.
+EVIDENCE_PAIRS = (("blend_wx_hb", BASELINE), ("blend_wx2_hb", "blend_wx_hb"))
+#: Same value as the desk's ``config.SCARCITY_MULTIPLE``. A multiple and not a price: the gas SRMC
+#: doubled in 2026, so a fixed cut would select expensive gas instead of scarce power.
+SCARCITY_MULTIPLE = 1.5
+TZ = "Europe/Berlin"
+#: A delivery day's forecast is issued on D-1 before that day's close, so it knows the close of D-2,
+#: or the last one before it, at most this many days older (the desk's ``FUEL_MAX_STALE_DAYS``).
+FUEL_LAG_DAYS = 2
+FUEL_MAX_STALE_DAYS = 5
 
 TABLE_SCHEMAS: dict[str, str] = {
     "track_record_ledger": """
@@ -97,7 +117,11 @@ TABLE_SCHEMAS: dict[str, str] = {
         first_day DATE, last_day DATE, n_days INTEGER, n_hours INTEGER,
         pinball DOUBLE, crps DOUBLE, mae DOUBLE, bias DOUBLE,
         cov50 DOUBLE, cov80 DOUBLE, cov90 DOUBLE, cov98 DOUBLE,
+        scarcity DOUBLE, below_zero DOUBLE,
         paired_n INTEGER, crps_diff DOUBLE, dm_stat DOUBLE, dm_p DOUBLE, assumptions VARCHAR""",
+    "track_record_evidence": """
+        model VARCHAR, reference VARCHAR, n_days INTEGER, first_day DATE, last_day DATE,
+        crps_diff DOUBLE, evalue DOUBLE, evalue_max DOUBLE""",
     "track_record_explain": """
         model VARCHAR, delivery_day DATE, issued_at VARCHAR, ts_utc VARCHAR,
         family VARCHAR, family_idx INTEGER, eur DOUBLE""",
@@ -122,11 +146,9 @@ SUBSETS = (
     "holiday",
     "bridge",
     "next_to_holiday",
-    "spike",
+    "scarcity",
     "negative",
 )
-#: ``spike``: realised price at or above this quantile of the model's hours in the run.
-SPIKE_QUANTILE = 0.95
 
 
 def _empty(name: str) -> pd.DataFrame:
@@ -229,6 +251,79 @@ def _metrics(rows: pd.DataFrame) -> dict[str, Any]:
         "cov90": cov.get("0.9"),
         "cov98": cov.get("0.98"),
     }
+
+
+def _tail_metrics(rows: pd.DataFrame, srmc: pd.Series) -> dict[str, float | None]:
+    """The two tail scores over all hours of a model's observed days, pooled like the CRPS.
+
+    ``srmc`` is the gas SRMC known at issue, by delivery day (``YYYY-MM-DD``). A day without one
+    leaves ``scarcity`` empty rather than averaged over fewer days than its neighbours.
+    """
+    from quant_lib.forecast import threshold_crps
+
+    n = [len(o["actual"]) for o in rows["outcome"]]
+    y = np.concatenate([np.asarray(o["actual"], dtype=float) for o in rows["outcome"]])
+    Q = np.vstack([np.asarray(p["values"], dtype=float) for p in rows["prediction"]])
+    taus = rows["prediction"].iloc[0]["taus"]
+    cut = SCARCITY_MULTIPLE * np.repeat(srmc.reindex(rows["series_id"]).to_numpy(dtype=float), n)
+    known = bool(np.isfinite(cut).all())
+    return {
+        "scarcity": float(threshold_crps(y, Q, taus, cut)) if known else None,
+        "below_zero": float(threshold_crps(y, Q, taus, 0.0, tail="lower")),
+    }
+
+
+def _evidence_table(scored: pd.DataFrame) -> pd.DataFrame:
+    """Live evidence that a model beats its reference on the daily CRPS, per ``EVIDENCE_PAIRS``.
+
+    The e-value starts at 1 and, if the model is never expected to be better, reaches 20 with
+    probability at most 5% however often one looks. ``evalue_max`` is the highest it has been.
+    Days are those both models logged and that were observed, in order of delivery. Same
+    computation as ``desk live-compare``. A pair with no common day yet has no row.
+    """
+    from quant_lib.forecast import crps_from_quantiles, crps_worst_gap
+    from quant_lib.validation.sequential import betting_evalue
+
+    cols = list(_empty("track_record_evidence").columns)
+    if scored.empty:
+        return pd.DataFrame(columns=cols)
+    obs = scored[scored["outcome"].map(_observed)]
+    rows = []
+    for model, ref in EVIDENCE_PAIRS:
+        a, b = (obs[obs["model"] == m].set_index("series_id") for m in (model, ref))
+        days = sorted(a.index.intersection(b.index))
+        if not days:
+            continue
+        a, b = a.loc[days], b.loc[days]
+        if len(a) != len(days) or len(b) != len(days):
+            raise ValueError(f"{model} or {ref} has several ledger rows for one delivery day")
+        gain, worst = [], []
+        for pa, pb, o, ob in zip(
+            a["prediction"], b["prediction"], a["outcome"], b["outcome"], strict=True
+        ):
+            if pa["taus"] != pb["taus"] or o["ts_utc"] != ob["ts_utc"]:
+                raise ValueError(f"{model} and {ref} do not share levels and hours")
+            y, taus = np.asarray(o["actual"], dtype=float), pa["taus"]
+            Qa, Qb = (np.asarray(p["values"], dtype=float) for p in (pa, pb))
+            gain.append(crps_from_quantiles(y, Qb, taus) - crps_from_quantiles(y, Qa, taus))
+            worst.append(crps_worst_gap(Qa, Qb, taus).mean())
+        r = betting_evalue(gain, worst)
+        rows.append(
+            {
+                "model": model,
+                "reference": ref,
+                "n_days": r.n,
+                "first_day": days[0],
+                "last_day": days[-1],
+                "crps_diff": -float(np.mean(gain)),
+                "evalue": r.evalue,
+                "evalue_max": float(max(1.0, r.path.max())),
+            }
+        )
+    df = pd.DataFrame(rows, columns=cols)
+    for col in ("first_day", "last_day"):
+        df[col] = pd.to_datetime(df[col]).dt.date
+    return df
 
 
 def _pair(scored: pd.DataFrame, model: str) -> dict[str, Any]:
@@ -409,7 +504,7 @@ def _pair_empty(model: str) -> dict[str, Any]:
     }
 
 
-def _backtest_table(bt: pd.DataFrame) -> pd.DataFrame:
+def _backtest_table(bt: pd.DataFrame, srmc: pd.Series) -> pd.DataFrame:
     cols = list(_empty("track_record_backtest").columns)
     if bt.empty:
         return pd.DataFrame(columns=cols)
@@ -435,6 +530,7 @@ def _backtest_table(bt: pd.DataFrame) -> pd.DataFrame:
                     "n_days": int(len(own)),
                     "n_hours": int(sum(len(p["ts_utc"]) for p in own["prediction"])),
                     **_metrics(own),
+                    **_tail_metrics(own, srmc),
                     **pair,
                     "assumptions": assumptions,
                 }
@@ -534,7 +630,7 @@ def _day_flags(days: list[str]) -> dict[str, dict[str, bool]]:
     return out
 
 
-def _importance_table(bt: pd.DataFrame) -> pd.DataFrame:
+def _importance_table(bt: pd.DataFrame, srmc: pd.Series) -> pd.DataFrame:
     """Mean |contribution| and mean contribution per (model, subset, family) over the latest
     backtest run, on the rows that carry a valid explanation and an observed outcome."""
     cols = list(_empty("track_record_importance").columns)
@@ -557,14 +653,17 @@ def _importance_table(bt: pd.DataFrame) -> pd.DataFrame:
     flags = _day_flags(sorted({d for e in entries.values() for d, _, _ in e}))
     rows = []
     for model in (m for m in MODELS if m in entries):
-        thr = np.nanquantile(np.concatenate([a for _, _, a in entries[model]]), SPIKE_QUANTILE)
+        # without a gas SRMC for every day the subset would miss hours: leave it out
+        cuts = SCARCITY_MULTIPLE * srmc.reindex([d for d, _, _ in entries[model]])
+        has_cut = bool(np.isfinite(cuts.to_numpy(dtype=float)).all())
         acc: dict[tuple[str, str], list[float]] = {}  # (subset, family) -> sum|x|, sum x, n
         fam_idx: dict[str, int] = {}
         for day, ex, actual in entries[model]:
             n = len(actual)
             masks = {"all": np.ones(n, bool)}
             masks.update({k: np.full(n, v) for k, v in flags[day].items()})
-            masks["spike"] = actual >= thr
+            if has_cut:
+                masks["scarcity"] = actual > cuts[day]
             masks["negative"] = actual < 0
             masks[day[:4]] = np.ones(n, bool)
             for j, fam in enumerate(ex["families"]):
@@ -596,10 +695,11 @@ def _importance_table(bt: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_tables(
-    scored: pd.DataFrame, pending: pd.DataFrame, backtest: pd.DataFrame
+    scored: pd.DataFrame, pending: pd.DataFrame, backtest: pd.DataFrame, srmc: pd.Series
 ) -> dict[str, pd.DataFrame]:
-    """The six track-record tables from ledger frames (``loaders.ledger.load_scored`` /
-    ``pending`` and ``loaders.backtest.load_backtest`` shapes). Pure: no database."""
+    """The track-record tables from ledger frames (``loaders.ledger.load_scored`` /
+    ``pending`` and ``loaders.backtest.load_backtest`` shapes) and the gas SRMC known at issue
+    by delivery day (:func:`issue_srmc`). Pure: no database."""
     if scored.empty and pending.empty:
         live, daily, ledger, explain = (
             _empty(n)
@@ -618,10 +718,50 @@ def build_tables(
         "track_record_ledger": ledger,
         "track_record_live": live,
         "track_record_daily": daily,
-        "track_record_backtest": _backtest_table(backtest),
+        "track_record_backtest": _backtest_table(backtest, srmc),
+        "track_record_evidence": _evidence_table(scored),
         "track_record_explain": explain,
-        "track_record_importance": _importance_table(backtest),
+        "track_record_importance": _importance_table(backtest, srmc),
     }
+
+
+def issue_srmc(days: list[str], ttf: pd.Series, eua: pd.Series) -> pd.Series:
+    """Gas SRMC (EUR/MWh_e) known when each delivery day was forecast, by ``YYYY-MM-DD``.
+
+    From the daily closes of TTF (EUR/MWh_th) and EUA (EUR/t); NaN where either is too old.
+    """
+    from quant_lib.power import spreads
+    from quant_lib.power.time import join_daily_to_intraday
+
+    noon = pd.DatetimeIndex([f"{d} 12:00" for d in days]).tz_localize(TZ)
+    fuel = [
+        join_daily_to_intraday(
+            s, noon, TZ, lag_days=FUEL_LAG_DAYS, max_stale_days=FUEL_MAX_STALE_DAYS
+        ).to_numpy()
+        for s in (ttf, eua)
+    ]
+    tech = spreads.PRESET_MARKET_DATA["gas_ccgt"]
+    return pd.Series(spreads.srmc(*fuel, tech), index=list(days), dtype=float)
+
+
+def _load_issue_srmc(days: list[str]) -> pd.Series:
+    from datetime import timedelta
+
+    from loaders.carbon import load_eua_calibrated_daily
+    from loaders.gas import load_ttf_daily
+
+    if not days:
+        return pd.Series(dtype=float)
+    start = pd.Timestamp(days[0]).date() - timedelta(days=FUEL_LAG_DAYS + FUEL_MAX_STALE_DAYS + 14)
+    end = pd.Timestamp(days[-1]).date()
+    srmc = issue_srmc(days, load_ttf_daily(start, end), load_eua_calibrated_daily(start, end))
+    missing = srmc.index[srmc.isna()]
+    if len(missing):
+        logger.warning(
+            f"track_record: no gas SRMC at issue for {len(missing)} delivery day(s), first "
+            f"{missing[0]}: scarcity is left empty where they are involved"
+        )
+    return srmc
 
 
 def build_track_record_tables() -> dict[str, pd.DataFrame]:
@@ -636,7 +776,7 @@ def build_track_record_tables() -> dict[str, pd.DataFrame]:
     scored = scored[scored["subject"] == SUBJECT]
     pend = pend[pend["subject"] == SUBJECT]
     bt = bt[bt["subject"] == SUBJECT]
-    tables = build_tables(scored, pend, bt)
+    tables = build_tables(scored, pend, bt, _load_issue_srmc(sorted(set(bt["series_id"]))))
     logger.info(
         "track_record: "
         + ", ".join(f"{k}={len(v)}" for k, v in tables.items())

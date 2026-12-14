@@ -1480,6 +1480,8 @@ export interface TrackRecordLive extends TrackRecordMetrics {
 }
 
 export interface TrackRecordBacktest extends TrackRecordMetrics {
+  scarcity: number | null // CRPS of the part above scarcity_multiple x the gas SRMC at issue
+  below_zero: number | null // CRPS of the part below 0 EUR/MWh
   scope: string
   model: string
   run_id: string
@@ -1492,6 +1494,17 @@ export interface TrackRecordBacktest extends TrackRecordMetrics {
   crps_diff: number | null
   dm_stat: number | null
   dm_p: number | null
+}
+
+export interface TrackRecordEvidence {
+  model: string
+  reference: string
+  n_days: number
+  first_day: string | null
+  last_day: string | null
+  crps_diff: number // model minus reference, per day: negative = better
+  evalue: number
+  evalue_max: number
 }
 
 export interface TrackRecordPairedPoint {
@@ -1508,6 +1521,7 @@ export interface TrackRecordSummary {
   subject: string
   baseline: string
   min_paired_days: number
+  scarcity_multiple: number
   models: string[]
   n_logged: number
   n_scored: number
@@ -1515,6 +1529,7 @@ export interface TrackRecordSummary {
   n_pending: number
   first_issue: string | null
   live: TrackRecordLive[]
+  evidence: TrackRecordEvidence[]
   backtest: TrackRecordBacktest[]
   backtest_years: TrackRecordBacktest[]
   backtest_run_id: string | null

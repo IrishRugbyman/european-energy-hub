@@ -208,7 +208,9 @@ noise first.
   calendar (`holidays.UK(subdiv="ENG")`): SEP-26 expired 2026-08-27, before the bank holiday.
 - `analytics/track_record.py` (the `/track-record` page) reads the forecast desk's
   `forecast_ledger` (`load_scored`, `pending`) and the latest `forecast_backtest` run through the
-  loaders and writes four `track_record_*` tables. Scores are derived at build time from the stored
+  loaders and writes the `track_record_*` tables (`TABLE_SCHEMAS`). The tail scores and the
+  `scarcity` subset need the gas SRMC known at issue (`issue_srmc`; same constants as the desk's
+  `config.py`); never select hours by their realised price to score a model. Scores are derived at build time from the stored
   `(prediction, outcome)` with `quant_lib.forecast` (`score_row`, `score_pairs`), never read from the
   ledger's `score` column (MF-D7). Live and backtest are never mixed; both pool hours over a model's
   own days, and the DM test pairs on shared days vs `naive_d1` once `MIN_PAIRED_DAYS` (20) are paired.

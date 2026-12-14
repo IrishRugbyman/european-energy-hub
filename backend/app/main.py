@@ -21,6 +21,7 @@ from analytics.track_record import EXPLAIN_UNIT as TR_EXPLAIN_UNIT
 from analytics.track_record import MIN_PAIRED_DAYS as TR_MIN_PAIRED_DAYS
 from analytics.track_record import MODELS as TR_MODELS
 from analytics.track_record import PROJECT as TR_PROJECT
+from analytics.track_record import SCARCITY_MULTIPLE as TR_SCARCITY_MULTIPLE
 from analytics.track_record import SUBJECT as TR_SUBJECT
 from analytics.track_record import SUBSETS as TR_SUBSETS
 from analytics.track_record import TARGET as TR_TARGET
@@ -286,6 +287,7 @@ from .schemas import (
     TrackRecordBlendWeights,
     TrackRecordDay,
     TrackRecordDays,
+    TrackRecordEvidence,
     TrackRecordExplain,
     TrackRecordExplainHour,
     TrackRecordExplainModel,
@@ -2142,7 +2144,9 @@ def _tr_backtest(df: pd.DataFrame) -> list[TrackRecordBacktest]:
             n_days=int(r.n_days),
             n_hours=int(r.n_hours),
             paired_n=_tr_int(r.paired_n),
-            **_tr_floats(r, (*_TR_METRICS, "crps_diff", "dm_stat", "dm_p")),
+            **_tr_floats(
+                r, (*_TR_METRICS, "scarcity", "below_zero", "crps_diff", "dm_stat", "dm_p")
+            ),
         )
         for r in df.itertuples(index=False)
     ]
@@ -2158,6 +2162,7 @@ def track_record_summary():
     live_df = db.query("SELECT * FROM track_record_live")
     bt = db.query("SELECT * FROM track_record_backtest ORDER BY scope, model")
     daily = db.query("SELECT model, delivery_day, crps_diff FROM track_record_daily")
+    evidence = db.query("SELECT * FROM track_record_evidence")
     counts = db.query(
         "SELECT status, count(*) AS n, min(issued_at) AS first_issue "
         "FROM track_record_ledger GROUP BY status"
@@ -2195,6 +2200,7 @@ def track_record_summary():
         subject=TR_SUBJECT,
         baseline=TR_BASELINE,
         min_paired_days=TR_MIN_PAIRED_DAYS,
+        scarcity_multiple=TR_SCARCITY_MULTIPLE,
         models=list(TR_MODELS),
         n_logged=sum(n_by.values()),
         n_scored=n_by.get("scored", 0),
@@ -2202,6 +2208,19 @@ def track_record_summary():
         n_pending=n_by.get("pending", 0),
         first_issue=first_issue,
         live=live,
+        evidence=[
+            TrackRecordEvidence(
+                model=str(r.model),
+                reference=str(r.reference),
+                n_days=int(r.n_days),
+                first_day=_tr_str(r.first_day),
+                last_day=_tr_str(r.last_day),
+                crps_diff=float(r.crps_diff),
+                evalue=float(r.evalue),
+                evalue_max=float(r.evalue_max),
+            )
+            for r in evidence.itertuples(index=False)
+        ],
         backtest=[b for b in allbt if b.scope == "all"],
         backtest_years=[b for b in allbt if b.scope != "all"],
         backtest_run_id=allbt[0].run_id if allbt else None,
@@ -2498,7 +2517,7 @@ def track_record_importance(
 ):
     """Which families moved the forecast, on average, over the latest backtest run: mean
     absolute and mean signed contribution per family, for each day subset (all, working,
-    saturday, sunday, holiday, bridge, next_to_holiday, spike, negative, one per delivery
+    saturday, sunday, holiday, bridge, next_to_holiday, scarcity, negative, one per delivery
     year), with the number of hours behind it. 200 with an empty payload when none is stored.
     """
     df = db.query(

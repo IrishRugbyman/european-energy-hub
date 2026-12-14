@@ -22,6 +22,7 @@ from analytics.track_record import (
     _explain_of,
     build_tables,
     empty_tables,
+    issue_srmc,
 )
 from loguru import logger
 
@@ -32,7 +33,13 @@ from tests.track_record_fixture import (
     ledger_frames,
     prediction,
     seeded_tables,
+    srmc_series,
 )
+
+
+def _build(scored, pending, backtest):
+    return build_tables(scored, pending, backtest, srmc_series(backtest))
+
 
 # ------------------------------------------------------------------ build_tables
 
@@ -118,7 +125,7 @@ def test_coverage_of_a_fan_that_never_covers_is_zero_to_one(tables):
 
 def test_empty_ledger_gives_empty_live_tables_but_keeps_the_backtest():
     none = pd.DataFrame()
-    t = build_tables(none, none, backtest_frame())
+    t = _build(none, none, backtest_frame())
     for name in ("track_record_ledger", "track_record_live", "track_record_daily"):
         assert t[name].empty
     assert not t["track_record_backtest"].empty
@@ -133,7 +140,7 @@ def test_calibrated_models_appear_in_the_backtest_only_never_as_live_rows():
     cal["model"] = "fund_causal_cal"
     cal["ledger_id"] = cal["ledger_id"] + 100_000
     scored, pending = ledger_frames()
-    t = build_tables(scored, pending, pd.concat([bt, cal], ignore_index=True))
+    t = _build(scored, pending, pd.concat([bt, cal], ignore_index=True))
     allr = t["track_record_backtest"].query("scope == 'all'").set_index("model")
     assert "fund_causal_cal" in allr.index
     assert allr.loc["fund_causal_cal", "n_days"] == 20
@@ -149,14 +156,161 @@ def test_calibrated_models_appear_in_the_backtest_only_never_as_live_rows():
 
 def test_pending_only_ledger_has_rows_but_no_scores():
     scored, pending = ledger_frames()
-    t = build_tables(scored.iloc[0:0], pending, pd.DataFrame())
+    t = _build(scored.iloc[0:0], pending, pd.DataFrame())
     live = t["track_record_live"].set_index("model")
     assert (live["n_scored"] == 0).all() and (live["n_pending"] == 1).all()
     assert live["crps"].isna().all()
     assert t["track_record_backtest"].empty
 
 
+# ------------------------------------------------------------------ tails and evidence
+
+
+def _point_row(i: int, model: str, day: str, forecast: float, actual: float) -> dict:
+    """A 24-hour day forecast with certainty: its CRPS is the absolute error."""
+    pred = prediction(date.fromisoformat(day), 0.0)
+    pred["values"] = [[forecast] * len(pred["taus"]) for _ in pred["ts_utc"]]
+    return {
+        "ledger_id": i,
+        "issued_at": pd.Timestamp(day, tz="UTC") - pd.Timedelta(hours=14),
+        "model": model,
+        "model_version": "1",
+        "target": "da_price",
+        "subject": "DE-LU",
+        "horizon": "D+1",
+        "series_id": day,
+        "prediction": pred,
+        "outcome": {"status": "observed", "ts_utc": pred["ts_utc"], "actual": [actual] * 24},
+        "scored_at": pd.Timestamp(day, tz="UTC"),
+        "run_id": "r",
+        "code_hash": "h",
+        "assumptions": {},
+    }
+
+
+def test_tail_scores_by_hand():
+    """Cut 90: a forecast of 80 for a price of 100 misses 10 of the part above it; a forecast of
+    80 for a price of -5 misses 5 below zero. Each averaged over both days."""
+    bt = pd.DataFrame(
+        [
+            _point_row(1, "naive_d1", "2026-06-01", 80.0, 100.0),
+            _point_row(2, "naive_d1", "2026-06-02", 80.0, -5.0),
+        ]
+    )
+    srmc = pd.Series({"2026-06-01": 60.0, "2026-06-02": 60.0})
+    t = build_tables(pd.DataFrame(), pd.DataFrame(), bt, srmc)["track_record_backtest"]
+    row = t[t.scope == "all"].iloc[0]
+    assert row["crps"] == pytest.approx((20 + 85) / 2)
+    assert row["scarcity"] == pytest.approx(10 / 2)
+    assert row["below_zero"] == pytest.approx(5 / 2)
+
+
+def test_a_day_without_gas_cost_empties_scarcity_but_not_below_zero():
+    bt = backtest_frame()
+    srmc = srmc_series(bt)
+    srmc["2025-06-03"] = float("nan")
+    t = build_tables(pd.DataFrame(), pd.DataFrame(), bt, srmc)
+    b = t["track_record_backtest"].set_index(["scope", "model"])
+    assert pd.isna(b.loc[("all", "naive_d1"), "scarcity"])
+    assert pd.isna(b.loc[("2025", "naive_d1"), "scarcity"])
+    assert b.loc[("2026", "naive_d1"), "scarcity"] > 0
+    assert b["below_zero"].notna().all()
+    assert "scarcity" not in set(t["track_record_importance"]["subset"])
+
+
+def _evidence(rows):
+    none = pd.DataFrame()
+    t = build_tables(pd.DataFrame(rows), none, none, pd.Series(dtype=float))
+    return t["track_record_evidence"]
+
+
+STAKES = [k / 20 for k in range(1, 20)]
+
+
+def test_evidence_by_hand_over_a_win_and_a_loss():
+    """Both forecasts certain, 10 apart: right on a day wins the whole stake, wrong loses it.
+    One win is worth the mean of 1 + stake = 1.5; a loss after it the mean of 1 - stake^2."""
+    win = [
+        _point_row(1, "blend_wx_hb", "2026-12-14", 50.0, 50.0),
+        _point_row(2, "naive_d1", "2026-12-14", 60.0, 50.0),
+    ]
+    one = _evidence(win).iloc[0]
+    assert (one["model"], one["reference"], one["n_days"]) == ("blend_wx_hb", "naive_d1", 1)
+    assert one["evalue"] == pytest.approx(1.5) and one["crps_diff"] == pytest.approx(-10.0)
+
+    loss = [
+        _point_row(3, "blend_wx_hb", "2026-12-15", 50.0, 60.0),
+        _point_row(4, "naive_d1", "2026-12-15", 60.0, 60.0),
+    ]
+    two = _evidence([*loss, *win]).iloc[0]  # ledger order must not matter, delivery order does
+    assert two["evalue"] == pytest.approx(sum(1 - s * s for s in STAKES) / len(STAKES))
+    assert two["evalue_max"] == pytest.approx(1.5)
+    assert two["crps_diff"] == pytest.approx(0.0)
+    assert str(two["first_day"]) == "2026-12-14" and str(two["last_day"]) == "2026-12-15"
+
+
+def test_evidence_pairs_only_common_observed_days_and_omits_a_pair_without_any():
+    rows = [
+        _point_row(1, "blend_wx_hb", "2026-12-14", 50.0, 50.0),
+        _point_row(2, "blend_wx_hb", "2026-12-15", 50.0, 50.0),
+        _point_row(3, "blend_wx_hb", "2026-12-16", 50.0, 50.0),
+        _point_row(4, "naive_d1", "2026-12-14", 60.0, 50.0),
+        _point_row(5, "naive_d1", "2026-12-16", 60.0, 50.0),
+        _point_row(6, "blend_wx2_hb", "2026-12-17", 50.0, 50.0),
+    ]
+    for i in (2, 4):  # the prices of 16 December never arrived
+        rows[i]["outcome"] = {"status": "no_observation", "missing_ts": ["x"]}
+    e = _evidence(rows)
+    assert list(e["model"]) == ["blend_wx_hb"] and list(e["n_days"]) == [1]
+
+
+def test_issue_srmc_reads_the_close_two_days_before_delivery():
+    """Delivery Monday 2026-10-26, the day after the clock change: Saturday has no close, so the
+    Friday one counts and Sunday's and Monday's must not."""
+    day = pd.Timestamp
+    ttf = pd.Series({day("2026-10-23"): 30.0, day("2026-10-25"): 99.0, day("2026-10-26"): 99.0})
+    eua = pd.Series({day("2026-10-23"): 70.0})
+    got = issue_srmc(["2026-10-26"], ttf, eua)
+    assert got["2026-10-26"] == pytest.approx((30.0 + 0.18176 * 70.0) / 0.49, rel=1e-4)
+
+
+def test_issue_srmc_is_missing_when_one_fuel_is_stale():
+    day = pd.Timestamp
+    ttf = pd.Series({day("2026-12-01"): 30.0, day("2026-12-08"): 30.0})
+    eua = pd.Series({day("2026-12-01"): 70.0})  # 5 days before the 6th, 6 before the 7th
+    got = issue_srmc(["2026-12-08", "2026-12-09"], ttf, eua)
+    assert got.notna().tolist() == [True, False]
+
+
 # ------------------------------------------------------------------ endpoints
+
+
+def test_summary_serves_the_evidence_and_the_tail_scores(tmp_path, monkeypatch):
+    import duckdb
+    from fastapi.testclient import TestClient
+
+    from tests.track_record_fixture import seed_into
+
+    rows = pd.DataFrame(
+        [
+            _point_row(1, "blend_wx2_hb", "2026-12-15", 50.0, 50.0),
+            _point_row(2, "blend_wx_hb", "2026-12-15", 60.0, 50.0),
+        ]
+    )
+    path = tmp_path / "energy_hub.duckdb"
+    conn = duckdb.connect(str(path))
+    seed_into(conn, _build(rows, pd.DataFrame(), backtest_frame()))
+    conn.close()
+    monkeypatch.setenv("ENERGY_DB", str(path))
+    from app.main import app
+
+    with TestClient(app) as c:
+        body = c.get("/api/track-record/summary").json()
+    (e,) = body["evidence"]
+    assert (e["model"], e["reference"], e["n_days"]) == ("blend_wx2_hb", "blend_wx_hb", 1)
+    assert e["evalue"] == pytest.approx(1.5) and e["last_day"] == "2026-12-15"
+    assert body["scarcity_multiple"] == 1.5
+    assert all(b["scarcity"] > 0 and b["below_zero"] == 0 for b in body["backtest"])
 
 
 def test_summary_live_and_backtest_are_kept_apart(client):
@@ -183,7 +337,7 @@ def test_summary_empty_state_is_valid_and_still_carries_the_backtest(empty_clien
     r = empty_client.get("/api/track-record/summary")
     assert r.status_code == 200
     body = r.json()
-    assert body["live"] == [] and body["paired_crps"] == []
+    assert body["live"] == [] and body["paired_crps"] == [] and body["evidence"] == []
     assert (body["n_logged"], body["n_scored"], body["first_issue"]) == (0, 0, None)
     assert body["n_days_scored"] == 0
     assert len(body["backtest"]) == 4 and body["backtest_run_id"]
@@ -252,7 +406,6 @@ def naive_day_mod() -> int:
 
 def test_latest_carries_the_actual_once_the_day_is_scored(tmp_path, monkeypatch):
     import duckdb
-    from analytics.track_record import build_tables
     from fastapi.testclient import TestClient
 
     from tests.track_record_fixture import seed_into
@@ -260,7 +413,7 @@ def test_latest_carries_the_actual_once_the_day_is_scored(tmp_path, monkeypatch)
     scored, pending = ledger_frames()
     path = tmp_path / "energy_hub.duckdb"
     conn = duckdb.connect(str(path))
-    seed_into(conn, build_tables(scored, pending.iloc[0:0], pd.DataFrame()))
+    seed_into(conn, _build(scored, pending.iloc[0:0], pd.DataFrame()))
     conn.close()
     monkeypatch.setenv("ENERGY_DB", str(path))
     from app.main import app
@@ -336,12 +489,20 @@ def test_importance_subset_hours_by_hand(tables):
     assert _imp(tables, "negative", "lags") is None  # no negative price: omitted
 
 
-def test_importance_spike_is_the_top_five_percent_of_hours(tables):
-    # 20 days x hours 0..23: q95 of the 480 prices is 72 -> hours 22 and 23 of every day
-    lags = _imp(tables, "spike", "lags")
-    assert lags["n_hours"] == 40
-    wind = _imp(tables, "spike", "wind")  # 0.1 * 10 and 0.1 * 11, equally often
-    assert wind["mean_abs_eur"] == pytest.approx(1.05) and wind["mean_eur"] == pytest.approx(1.05)
+def test_importance_scarcity_is_the_hours_above_the_cut_known_at_issue(tables):
+    # cut 1.5 x 46 = 69, prices 50 + hour: hours 20 to 23 of each of the 20 days
+    lags = _imp(tables, "scarcity", "lags")
+    assert lags["n_hours"] == 4 * 20
+    wind = _imp(tables, "scarcity", "wind")  # 0.1 x (8, 9, 10, 11)
+    assert wind["mean_abs_eur"] == pytest.approx(0.95) and wind["mean_eur"] == pytest.approx(0.95)
+
+
+def test_importance_scarcity_cut_follows_each_days_gas_cost():
+    bt = backtest_frame()
+    srmc = srmc_series(bt)
+    srmc[srmc.index.str.startswith("2026")] = 100.0  # same prices, dear gas: no scarcity
+    imp = build_tables(pd.DataFrame(), pd.DataFrame(), bt, srmc)["track_record_importance"]
+    assert set(imp[imp.subset == "scarcity"]["n_hours"]) == {4 * 10}
 
 
 def test_importance_negative_subset_and_year_order():
@@ -351,7 +512,7 @@ def test_importance_negative_subset_and_year_order():
     out = copy.deepcopy(bt.at[row, "outcome"])
     out["actual"] = [-5.0] + out["actual"][1:]  # one negative hour on a Monday
     bt.at[row, "outcome"] = out
-    imp = build_tables(scored, pending, bt)["track_record_importance"]
+    imp = _build(scored, pending, bt)["track_record_importance"]
     neg = imp[(imp.subset == "negative") & (imp.family == "wind")].iloc[0]
     assert neg["n_hours"] == 1
     assert neg["mean_eur"] == pytest.approx(-1.2) and neg["mean_abs_eur"] == pytest.approx(1.2)
@@ -363,7 +524,7 @@ def test_importance_negative_subset_and_year_order():
         "sunday",
         "holiday",
         "next_to_holiday",
-        "spike",
+        "scarcity",
         "negative",
         "2025",
         "2026",
@@ -417,7 +578,7 @@ def test_25_hour_day_explain_and_importance_by_hand():
     pred = _day25()
     scored, pending = _single_row_frames(pred, "2026-10-25")
     bt = scored.assign(run_id="r", code_hash="h", assumptions=[{}])
-    t = build_tables(scored, pending, bt)
+    t = _build(scored, pending, bt)
     ex = t["track_record_explain"]
     assert len(ex) == 25 * 3 and ex["ts_utc"].nunique() == 25
     assert ex[ex.family == "base"]["eur"].eq(50.0).all()
@@ -457,7 +618,7 @@ def test_broken_explanation_is_dropped_with_a_warning(mutate, why):
     pred = _day25()
     mutate(pred)
     scored, pending = _single_row_frames(pred, "2026-10-25")
-    t, msgs = _logged(lambda: build_tables(scored, pending, pd.DataFrame()))
+    t, msgs = _logged(lambda: _build(scored, pending, pd.DataFrame()))
     assert t["track_record_explain"].empty
     assert any("dropped explanation" in m and why in m for m in msgs), msgs
     assert len(t["track_record_ledger"]) == 1  # the forecast itself still shows
@@ -475,7 +636,7 @@ def test_importance_drops_a_misaligned_backtest_row_with_a_warning():
     scored, pending = _single_row_frames(pred, "2026-10-25")
     bt = scored.assign(run_id="r", code_hash="h", assumptions=[{}])
     bt.at[0, "outcome"] = {**bt.at[0, "outcome"], "ts_utc": pred["ts_utc"][::-1]}
-    t, msgs = _logged(lambda: build_tables(scored.iloc[0:0], pending, bt))
+    t, msgs = _logged(lambda: _build(scored.iloc[0:0], pending, bt))
     assert t["track_record_importance"].empty
     assert any("dropped 1 backtest explanation" in m for m in msgs), msgs
 
@@ -504,7 +665,6 @@ def _client_with_blend(tmp_path, monkeypatch, mutate=lambda p: None):
     import copy
 
     import duckdb
-    from analytics.track_record import build_tables
     from fastapi.testclient import TestClient
 
     from tests.track_record_fixture import seed_into
@@ -519,7 +679,7 @@ def _client_with_blend(tmp_path, monkeypatch, mutate=lambda p: None):
     pending = pd.concat([pending, row.to_frame().T], ignore_index=True)
     path = tmp_path / "energy_hub.duckdb"
     conn = duckdb.connect(str(path))
-    seed_into(conn, build_tables(scored, pending, pd.DataFrame()))
+    seed_into(conn, _build(scored, pending, pd.DataFrame()))
     conn.close()
     monkeypatch.setenv("ENERGY_DB", str(path))
     from app.main import app

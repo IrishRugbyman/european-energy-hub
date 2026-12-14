@@ -158,6 +158,15 @@ def backtest_frame() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+#: Gas SRMC known at issue on every fixture day: the scarcity threshold is 1.5 x 46 = 69 EUR/MWh,
+#: which the actuals 50 + hour exceed in hours 20 to 23.
+SRMC = 46.0
+
+
+def srmc_series(bt: pd.DataFrame) -> pd.Series:
+    return pd.Series(SRMC, index=sorted(set(bt["series_id"])) if len(bt) else [], dtype=float)
+
+
 def seed_into(conn, tables: dict) -> None:
     """Write track-record tables into an open DuckDB connection the way refresh.py does."""
     from refresh import _write_track_record
@@ -174,12 +183,13 @@ def seeded_tables() -> dict:
     from analytics.track_record import build_tables
 
     scored, pending = ledger_frames()
-    return build_tables(scored, pending, backtest_frame())
+    bt = backtest_frame()
+    return build_tables(scored, pending, bt, srmc_series(bt))
 
 
 def empty_state_tables() -> dict:
     """The live state today: no desk row in the ledger, the stored backtest present."""
     from analytics.track_record import build_tables
 
-    none = pd.DataFrame()
-    return build_tables(none, none, backtest_frame())
+    none, bt = pd.DataFrame(), backtest_frame()
+    return build_tables(none, none, bt, srmc_series(bt))
