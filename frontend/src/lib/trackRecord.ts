@@ -142,11 +142,11 @@ export function orderByModels<T extends { model: string }>(rows: T[], order: str
 
 const isoDay = (iso: string | null | undefined): string | null => (iso ? iso.slice(0, 10) : null)
 
-/** "live, since 2026-12-12, 14 days": the header of the live column, never mixed with the backtest. */
-export function liveLabel(s: Pick<TrackRecordSummary, 'first_issue' | 'n_scored'>): string {
+/** "live, since 2026-12-12, 14 days scored": the header of the live column, never mixed with the backtest. */
+export function liveLabel(s: Pick<TrackRecordSummary, 'first_issue' | 'n_days_scored'>): string {
   const since = isoDay(s.first_issue)
   if (!since) return 'live: no forecast issued yet'
-  return `live, since ${since}, ${s.n_scored} ${s.n_scored === 1 ? 'day' : 'days'} scored`
+  return `live, since ${since}, ${s.n_days_scored} ${s.n_days_scored === 1 ? 'day' : 'days'} scored`
 }
 
 /** "backtest 2022-11..2026-12, walk-forward": from the first and last delivery day stored. */

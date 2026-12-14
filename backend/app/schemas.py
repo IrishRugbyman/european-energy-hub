@@ -2525,7 +2525,8 @@ class TrackRecordSummary(BaseModel):
     min_paired_days: int
     models: list[str]
     n_logged: int  # every ledger row of the desk
-    n_scored: int
+    n_scored: int  # scored rows, one per model and delivery day
+    n_days_scored: int  # distinct delivery days with a scored forecast
     n_pending: int
     first_issue: str | None  # when the live record starts
     live: list[TrackRecordLive]

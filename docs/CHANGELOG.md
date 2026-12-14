@@ -1,5 +1,10 @@
 # Energy Hub Changelog
 
+## 2026-12-14 - /track-record: the German tab counted forecasts as days
+
+- The header said "25 days scored". That was 25 forecasts, one per model and day; the correct value is 3
+  delivery days. `/api/track-record/summary` now returns `n_days_scored` and the label reads it.
+
 ## 2026-12-14 - /track-record: US gas storage beside the German power price
 
 - Two tabs. `?desk=gas` opens the forecast desk's weekly forecast of EIA's storage change: latest forecast

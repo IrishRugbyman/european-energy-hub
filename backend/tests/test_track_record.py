@@ -163,6 +163,7 @@ def test_summary_live_and_backtest_are_kept_apart(client):
     body = client.get("/api/track-record/summary").json()
     assert body["baseline"] == "naive_d1" and body["models"][0] == "naive_d1"
     assert (body["n_scored"], body["n_pending"], body["n_logged"]) == (80, 4, 85)
+    assert body["n_days_scored"] == 25  # days, not the 80 model-day rows
     assert body["first_issue"] == "2026-11-30T08:35:00Z"
     live = {m["model"]: m for m in body["live"]}
     assert live["fund_causal"]["bias"] == pytest.approx(2.0)
@@ -184,6 +185,7 @@ def test_summary_empty_state_is_valid_and_still_carries_the_backtest(empty_clien
     body = r.json()
     assert body["live"] == [] and body["paired_crps"] == []
     assert (body["n_logged"], body["n_scored"], body["first_issue"]) == (0, 0, None)
+    assert body["n_days_scored"] == 0
     assert len(body["backtest"]) == 4 and body["backtest_run_id"]
 
 

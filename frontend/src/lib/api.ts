@@ -1511,6 +1511,7 @@ export interface TrackRecordSummary {
   models: string[]
   n_logged: number
   n_scored: number
+  n_days_scored: number
   n_pending: number
   first_issue: string | null
   live: TrackRecordLive[]

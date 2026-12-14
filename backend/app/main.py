@@ -2162,6 +2162,9 @@ def track_record_summary():
         "SELECT status, count(*) AS n, min(issued_at) AS first_issue "
         "FROM track_record_ledger GROUP BY status"
     )
+    days = db.query(
+        "SELECT count(DISTINCT delivery_day) AS n FROM track_record_ledger WHERE status = 'scored'"
+    )
     n_by = {} if counts.empty else {str(r.status): int(r.n) for r in counts.itertuples()}
     live = [
         TrackRecordLive(
@@ -2195,6 +2198,7 @@ def track_record_summary():
         models=list(TR_MODELS),
         n_logged=sum(n_by.values()),
         n_scored=n_by.get("scored", 0),
+        n_days_scored=0 if days.empty else int(days["n"].iloc[0]),
         n_pending=n_by.get("pending", 0),
         first_issue=first_issue,
         live=live,

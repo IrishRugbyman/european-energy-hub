@@ -77,11 +77,11 @@ const bt = (model: string, first: string, last: string): TrackRecordBacktest => 
 
 describe('labels', () => {
   it('states the empty live state plainly', () => {
-    expect(liveLabel({ first_issue: null, n_scored: 0 })).toBe('live: no forecast issued yet')
+    expect(liveLabel({ first_issue: null, n_days_scored: 0 })).toBe('live: no forecast issued yet')
   })
   it('names the live start date and the day count with the right plural', () => {
-    expect(liveLabel({ first_issue: '2026-12-12T08:35:00Z', n_scored: 1 })).toBe('live, since 2026-12-12, 1 day scored')
-    expect(liveLabel({ first_issue: '2026-12-12T08:35:00Z', n_scored: 14 })).toBe('live, since 2026-12-12, 14 days scored')
+    expect(liveLabel({ first_issue: '2026-12-12T08:35:00Z', n_days_scored: 1 })).toBe('live, since 2026-12-12, 1 day scored')
+    expect(liveLabel({ first_issue: '2026-12-12T08:35:00Z', n_days_scored: 14 })).toBe('live, since 2026-12-12, 14 days scored')
   })
   it('spans the earliest to the latest stored backtest day', () => {
     const rows = [bt('a', '2022-11-01', '2026-12-10'), bt('b', '2022-11-03', '2026-12-11')]
