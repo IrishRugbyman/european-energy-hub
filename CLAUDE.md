@@ -92,6 +92,10 @@ FastAPI + DuckDB + uv venv. Nginx + certbot TLS. Cloudflare proxy.
 complete** (verified 2026-07-31): all 45 zones span 2020-12-31 to present, 25.7M rows. The only gap is
 AL (Albania), whose ENTSO-E publication is sparse and stops 2026-06-23.
 
+DK-1 and DK-2 stop at 2026-11-04 08:45 CET: ENTSO-E itself has published no Danish actual
+generation since (checked 2026-12-15 on DK-1, DK-2, DK and the Energinet control area, all
+`NoMatchingDataError`). Not a fetch bug: gen-full asks again every run and fills in once it returns.
+
 Incremental progress per zone comes from `_gen_full_progress()` in `market-data/fetchers/entso_e.py`,
 which takes the max ts over non-wind/solar techs. Do **not** revert it to keying on a single tech: it
 previously keyed on nuclear, which meant the 31 zones with no nuclear fleet re-fetched from 2021-01-01
