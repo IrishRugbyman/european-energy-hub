@@ -1096,16 +1096,15 @@ class UsPaceWeekPoint(BaseModel):
 
 
 class UsPaceStats(BaseModel):
+    season: str  # injection (April-October) | withdrawal (November-March)
     current_bcf: float | None
     current_date: str
-    target_date: str  # Nov 1
-    target_bcf: float | None  # 5yr avg end-of-season Bcf (week 43)
-    days_to_target: int
-    bcf_gap: float | None  # target_bcf - current_bcf
-    current_rate_bcf_w: float | None  # current weekly injection rate
-    seasonal_rate_bcf_w: float | None  # 5yr avg weekly injection rate at same woy
-    weeks_to_target: float | None  # bcf_gap / current_rate
-    on_track: bool | None
+    end_date: str  # 31 October or 31 March
+    weeks_left: int
+    avg_end_bcf: float | None  # 5-year average level at the end of the season
+    projected_end_bcf: float | None  # current + the 5-year average change over the weeks left
+    current_rate_bcf_w: float | None  # this week's change (negative = withdrawal)
+    seasonal_rate_bcf_w: float | None  # 5-year average change in the same week
     history: list[UsPaceWeekPoint]
 
 

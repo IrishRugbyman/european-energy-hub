@@ -9,6 +9,8 @@ Produces three DuckDB tables:
 
 from __future__ import annotations
 
+from datetime import date
+
 import pandas as pd
 from loaders._base import _query, get_read_conn
 
@@ -166,3 +168,66 @@ def _build_history(raw: pd.DataFrame) -> pd.DataFrame:
     df = raw[["region", "week_date", "value_bcf"]].copy()
     df["week_date"] = df["week_date"].dt.date
     return df.sort_values(["region", "week_date"])
+
+
+def _avg_at(seasonal: dict[int, float], d) -> float | None:
+    """5-year average level in the ISO week of ``d``; week 53 reads week 52 (few years have one)."""
+    w = int(d.isocalendar()[1])
+    return seasonal.get(w, seasonal.get(52) if w == 53 else None)
+
+
+def pace_season(current) -> tuple[str, date]:
+    """The storage season a report date falls in, and the date it ends.
+
+    EIA's convention: injection from 1 April to 31 October, withdrawal from 1 November to 31 March.
+    """
+    if 4 <= current.month <= 10:
+        return "injection", date(current.year, 10, 31)
+    year = current.year + 1 if current.month >= 11 else current.year
+    return "withdrawal", date(year, 3, 31)
+
+
+def pace_stats(history: list[tuple[date, float]], seasonal: dict[int, float]) -> dict:
+    """Where US-48 storage stands in its season and where it ends if the season is average.
+
+    Args:
+        history: ``(report date, Bcf)`` in date order, the last one being the latest report.
+        seasonal: 5-year average level by ISO week.
+
+    The projection is the latest level plus the 5-year average change from this week to each
+    later week of the season, the usual end-of-season estimate. Extrapolating one week's change
+    instead would carry a single cold or mild week through the whole season.
+    """
+    from datetime import timedelta
+
+    (now, level), prev = history[-1], (history[-2][1] if len(history) > 1 else None)
+    season, end = pace_season(now)
+    avg_now = _avg_at(seasonal, now)
+    avg_prev = _avg_at(seasonal, now - timedelta(days=7))
+    weeks_left = (end - now).days // 7
+    # the season's last weekly report, so the end figure is the chart's last point
+    avg_end = _avg_at(seasonal, now + timedelta(days=7 * weeks_left))
+    projection = []
+    if avg_now is not None:
+        for w in range(1, weeks_left + 1):
+            d = now + timedelta(days=7 * w)
+            a = _avg_at(seasonal, d)
+            if a is not None:
+                projection.append((d, round(level + a - avg_now, 1)))
+    projected_end = (
+        round(level + avg_end - avg_now, 1) if avg_end is not None and avg_now is not None else None
+    )
+    return {
+        "season": season,
+        "current_date": now.isoformat(),
+        "current_bcf": level,
+        "end_date": end.isoformat(),
+        "weeks_left": weeks_left,
+        "avg_end_bcf": None if avg_end is None else round(avg_end, 1),  # at the last report
+        "projected_end_bcf": projected_end,
+        "current_rate_bcf_w": None if prev is None else round(level - prev, 1),
+        "seasonal_rate_bcf_w": (
+            None if avg_now is None or avg_prev is None else round(avg_now - avg_prev, 1)
+        ),
+        "projection": projection,
+    }

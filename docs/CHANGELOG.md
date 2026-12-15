@@ -1,5 +1,22 @@
 # Energy Hub Changelog
 
+## 2026-12-15 - /us-gas: the season widget knows it is winter
+
+- The "injection pace" widget aimed at 1 November in every month. In December it showed a 332-day horizon,
+  a target from next autumn and status "Unknown". It now follows EIA's seasons (injection April to
+  October, withdrawal November to March) and ends at 31 October or 31 March.
+- The projection was the latest weekly change times the weeks left, so one cold or mild week was carried
+  through a whole season. It is now today's level plus the 5-year average change for each week left, the
+  usual end-of-season estimate. Week ending 2026-12-04: 2,030 Bcf at the end of March if the winter is
+  average, against a 5-year average of 1,814. The end figure is the season's last weekly report, the
+  chart's last point; a year with an ISO week 53 reads week 52.
+- Logic moved to `analytics/us_gas.pace_stats` with tests (it had none). The widget and the map legend
+  share one column, so they no longer overlap on a short window.
+- `test_spreads_regime_conditional_pnl` asserted a positive Sharpe on fixture data dated from today; on
+  2026-12-15 it was 0.0. It now checks the value is finite.
+- Roadmap Phase 90/91 reduced to what is left: the reBAP hole is backfilled and its ~2 week lag measured
+  (14 days), `/api/spreads/signal-posture` is served frozen (0.05 s), and the ledger exists.
+
 ## 2026-12-14 - /track-record: tail scores, live evidence value, challenger
 
 - "Price spikes" (the 5% dearest hours, picked by the outcome) is gone. Scarcity replaces it: price above

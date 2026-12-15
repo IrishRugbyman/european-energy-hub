@@ -399,41 +399,33 @@ No new pages until Phases 90-93 land. Freight runs the same arc (freight ROADMAP
 
 ### Phase 90 - Credibility fixes: no live page may show stale data as current
 
-- [ ] reBAP stopped at **2026-07-27 21:45** in `imbalance_prices_de` while NRV is current, and
-      `ingest rebap-de` logs OK on every refresh. Find out whether Netztransparenz stopped
-      publishing or the fetcher broke, fix it, backfill, and make the fetcher fail loudly
-      (non-zero exit, so `OnFailure=alert-email` fires) when it returns zero new rows past the
-      expected lag.
+- [ ] `rebap-de` must fail loudly (non-zero exit, so `OnFailure=alert-email` fires) when it
+      returns no new priced quarter-hour past the expected lag. The July-October hole it hid is
+      backfilled (market-data f68aa31); priced rows run 14 days behind (2026-11-30 on 12-14),
+      which matches the "~2 week lag" the page states. Open: 2026-11-26 has 4 priced
+      quarter-hours of 96, still so after the 21-day re-fetch; find out whether the source has it.
 - [ ] Data-age staleness, not refresh-age: each endpoint reports its own latest data timestamp
       and an expected max lag; `StaleBanner` and the `/imbalance` `isStale` check use that,
       so a frozen dataset under a fresh refresh stamp shows as stale.
-- [ ] Correct the "~2 week lag" claim on `/imbalance` and in `CLAUDE.md` once the real
-      publication lag is measured.
 - [ ] Generate the README headline numbers (/imbalance signal, portfolio table) from the
       endpoints instead of hand-typing them; corrected by hand on 2026-12-10.
 - [ ] `/spreads` holding-period table: recompute the k > 1 Sharpes marked daily (k staggered
       sub-books) instead of on overlapping k-day returns, in da-fair-value
       `compute_holding_period_sensitivity`, then drop the warning on the page.
-- [ ] `/api/spreads/signal-posture` takes 3.6 s; precompute it in the refresh job.
 
-### Phase 91 - Forecast ledger: every live call logged before its outcome, then scored
+### Phase 91 - The hub's own calls on the forecast ledger
 
-The single highest-value change: turns backtests into a live out-of-sample track record.
+The ledger exists (`forecast_ledger` in `market_data`, insert-only under a trigger, written by the
+forecast desk) and `/track-record` shows the desk's price forecasts. What is left is the hub's
+own directional calls, which are still unscored.
 
-- [ ] Append-only `forecast_ledger` table (decide: `market_data` via a loaders write path, shared
-      with freight, vs a hub-local store): `issued_at`, `model`, `model_version`, `target`,
-      `horizon`, `prediction` (point, direction, interval), `outcome`, `scored_at`. Insert-only;
-      a DB-level guard (trigger or revoked UPDATE) so a past call cannot be edited.
 - [ ] Writers in the refresh job, issued strictly before the target is observable: `/spreads`
       posture per zone, `/imbalance` next-day direction, the `p2-imbalance` p2_d1 model
       (AUC 0.647 vs 0.591 calendar), nuclear heat-risk alert level.
-- [ ] Scorer: fills `outcome` once the target publishes (respecting the reBAP lag), computes hit
-      rate, Brier/log-loss for probabilities, P&L net of costs where the call is a trade.
-- [ ] Unit tests: no-look-ahead guard (a call issued after its target's publication time is
-      rejected), scoring on a DST fall-back day, immutability.
-- [ ] `/track-record` page: per model, live hit rate and cumulative P&L since the ledger
-      started, beside the backtest number it was promised, with the start date stated.
-      No backfilled history.
+- [ ] Scoring for direction calls: hit rate, Brier/log-loss for probabilities, P&L net of costs
+      where the call is a trade, respecting the reBAP lag; a DST fall-back day in the tests.
+- [ ] A `/track-record` tab for these calls: live score beside the backtest number it was
+      promised, start date stated, no backfilled history.
 
 ### Phase 92 - Daily brief: the page a trader would open first
 

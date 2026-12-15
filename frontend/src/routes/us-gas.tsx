@@ -156,15 +156,12 @@ function UsGasDashboard() {
         />
       </div>
 
-      {/* Pace-to-target widget */}
-      {paceData?.us48 && (
-        <div className="hidden sm:block absolute top-16 left-3 z-[1000]">
-          <UsPaceWidget pace={paceData.us48} />
-        </div>
-      )}
+      {/* Season widget and legend share one column, so a short window scrolls instead of stacking them */}
+      <div className="hidden sm:flex absolute top-16 bottom-6 left-3 z-[1000] flex-col justify-between gap-2 overflow-y-auto pointer-events-none [&>*]:pointer-events-auto [&>*]:shrink-0">
+      {paceData?.us48 ? <UsPaceWidget pace={paceData.us48} /> : <span />}
 
       {/* Legend */}
-      <div className="hidden sm:block absolute bottom-6 left-3 z-[1000] bg-card/90 backdrop-blur border border-border rounded-lg px-3 py-2 text-xs space-y-1">
+      <div className="w-fit bg-card/90 backdrop-blur border border-border rounded-lg px-3 py-2 text-xs space-y-1">
         <p className="text-muted-foreground mb-1 font-medium">{legendTitle}</p>
         {legend.map(({ label, color }) => (
           <div key={label} className="flex items-center gap-1.5">
@@ -172,6 +169,7 @@ function UsGasDashboard() {
             <span className="text-muted-foreground">{label}</span>
           </div>
         ))}
+      </div>
       </div>
 
       {/* Region rankings strip */}
@@ -198,19 +196,23 @@ function UsGasDashboard() {
 
 function UsPaceWidget({ pace }: { pace: UsPaceStats }) {
   const {
+    season,
     current_bcf,
-    target_bcf,
-    days_to_target,
-    bcf_gap,
+    end_date,
+    weeks_left,
+    avg_end_bcf,
+    projected_end_bcf,
     current_rate_bcf_w,
     seasonal_rate_bcf_w,
-    weeks_to_target,
-    on_track,
     history,
   } = pace
 
-  const statusColor = on_track === true ? '#4ade80' : on_track === false ? '#f87171' : '#94a3b8'
-  const statusLabel = on_track === true ? 'On track' : on_track === false ? 'Behind' : 'Unknown'
+  // Ending above the 5-year average is the comfortable side in either season
+  const vsAvg = projected_end_bcf != null && avg_end_bcf != null ? projected_end_bcf - avg_end_bcf : null
+  const statusColor = vsAvg == null ? '#94a3b8' : vsAvg >= 0 ? '#4ade80' : '#f87171'
+  const statusLabel = vsAvg == null ? '' : vsAvg >= 0 ? 'Above avg' : 'Below avg'
+  const endLabel = new Date(`${end_date}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+  const signed = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(0)}`
 
   // Chart data: actual history + seasonal band + projected tail
   const chartData = history.map((p) => ({
@@ -225,56 +227,44 @@ function UsPaceWidget({ pace }: { pace: UsPaceStats }) {
     bandSize: p.min5 != null && p.max5 != null ? p.max5 - p.min5 : null,
   }))
 
-  const weeks_left = Math.round(days_to_target / 7)
-
   return (
-    <div className="bg-card/90 backdrop-blur border border-border rounded-lg p-3 text-xs w-64">
+    <div className="bg-card/90 backdrop-blur border border-border rounded-lg p-3 text-xs w-64" data-testid="us-pace">
       <div className="flex items-center justify-between mb-2">
-        <span className="text-muted-foreground font-medium">US-48 injection pace</span>
-        <span className="font-semibold" style={{ color: statusColor }}>{statusLabel}</span>
+        <span className="text-muted-foreground font-medium capitalize">{season} season</span>
+        <span className="font-semibold whitespace-nowrap" style={{ color: statusColor }}>{statusLabel}</span>
       </div>
 
       {/* Key stats row */}
       <div className="grid grid-cols-3 gap-2 mb-2">
         <div>
-          <p className="text-muted-foreground text-[10px]">Current</p>
+          <p className="text-muted-foreground text-[10px]">Now</p>
           <p className="font-semibold text-foreground">{current_bcf != null ? `${current_bcf.toFixed(0)} Bcf` : '--'}</p>
         </div>
         <div>
-          <p className="text-muted-foreground text-[10px]">Target (Nov 1)</p>
-          <p className="font-semibold text-foreground">{target_bcf != null ? `${target_bcf.toFixed(0)} Bcf` : '--'}</p>
+          <p className="text-muted-foreground text-[10px]">{endLabel}, if average</p>
+          <p className="font-semibold" style={{ color: statusColor }}>{projected_end_bcf != null ? `${projected_end_bcf.toFixed(0)} Bcf` : '--'}</p>
         </div>
         <div>
-          <p className="text-muted-foreground text-[10px]">Gap</p>
-          <p className="font-semibold" style={{ color: bcf_gap != null && bcf_gap > 0 ? '#f87171' : '#4ade80' }}>
-            {bcf_gap != null ? `${bcf_gap > 0 ? '+' : ''}${bcf_gap.toFixed(0)} Bcf` : '--'}
-          </p>
+          <p className="text-muted-foreground text-[10px]">5-yr avg then</p>
+          <p className="font-semibold text-foreground">{avg_end_bcf != null ? `${avg_end_bcf.toFixed(0)} Bcf` : '--'}</p>
         </div>
       </div>
 
       {/* Rate row */}
       <div className="flex items-center gap-3 mb-2 pb-2 border-b border-border">
         <div>
-          <p className="text-muted-foreground text-[10px]">Weekly rate</p>
-          <p className="font-medium text-foreground">{current_rate_bcf_w != null ? `${current_rate_bcf_w > 0 ? '+' : ''}${current_rate_bcf_w.toFixed(0)} Bcf/wk` : '--'}</p>
+          <p className="text-muted-foreground text-[10px]">This week</p>
+          <p className="font-medium text-foreground">{current_rate_bcf_w != null ? `${signed(current_rate_bcf_w)} Bcf` : '--'}</p>
         </div>
         <div>
-          <p className="text-muted-foreground text-[10px]">5yr avg rate</p>
-          <p className="font-medium text-muted-foreground">{seasonal_rate_bcf_w != null ? `${seasonal_rate_bcf_w > 0 ? '+' : ''}${seasonal_rate_bcf_w.toFixed(0)} Bcf/wk` : '--'}</p>
+          <p className="text-muted-foreground text-[10px]">5-yr avg week</p>
+          <p className="font-medium text-muted-foreground">{seasonal_rate_bcf_w != null ? `${signed(seasonal_rate_bcf_w)} Bcf` : '--'}</p>
         </div>
         <div className="ml-auto text-right">
-          <p className="text-muted-foreground text-[10px]">Weeks left</p>
+          <p className="text-muted-foreground text-[10px]">Reports left</p>
           <p className="font-medium text-foreground">{weeks_left}</p>
         </div>
       </div>
-
-      {weeks_to_target != null && (
-        <p className="text-[10px] text-muted-foreground mb-2">
-          At current pace: reaches target in{' '}
-          <span style={{ color: statusColor }} className="font-semibold">{weeks_to_target.toFixed(1)} wks</span>
-          {' '}({weeks_left} available)
-        </p>
-      )}
 
       {/* Pace chart */}
       <ResponsiveContainer width="100%" height={100}>
@@ -311,14 +301,14 @@ function UsPaceWidget({ pace }: { pace: UsPaceStats }) {
           <Line dataKey="actual" stroke="#60a5fa" strokeWidth={1.5} dot={false} name="Actual" connectNulls />
           {/* Projected */}
           <Line dataKey="projected" stroke={statusColor} strokeWidth={1.5} dot={false} strokeDasharray="4 2" name="Proj." connectNulls />
-          {/* Nov 1 target line */}
-          {target_bcf != null && (
-            <ReferenceLine y={target_bcf} stroke="#f59e0b" strokeDasharray="3 2" strokeOpacity={0.7}
-              label={{ value: 'target', position: 'right', fontSize: 8, fill: '#f59e0b' }} />
+          {/* 5-yr average at the end of the season */}
+          {avg_end_bcf != null && (
+            <ReferenceLine y={avg_end_bcf} stroke="#f59e0b" strokeDasharray="3 2" strokeOpacity={0.7}
+              label={{ value: 'avg end', position: 'right', fontSize: 8, fill: '#f59e0b' }} />
           )}
         </ComposedChart>
       </ResponsiveContainer>
-      <p className="text-[9px] text-muted-foreground mt-1">Target = 5yr avg week-43 Bcf. Blue = EIA weekly. Projection at current weekly rate.</p>
+      <p className="text-[9px] text-muted-foreground mt-1">Blue = EIA weekly report. Dashed = today's level plus the 5-year average change for each week left in the season (to {endLabel}).</p>
     </div>
   )
 }

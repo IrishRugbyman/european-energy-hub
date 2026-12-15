@@ -1243,16 +1243,15 @@ export interface UsPaceWeekPoint {
 }
 
 export interface UsPaceStats {
+  season: 'injection' | 'withdrawal' | string
   current_bcf: number | null
   current_date: string
-  target_date: string
-  target_bcf: number | null
-  days_to_target: number
-  bcf_gap: number | null
+  end_date: string // 31 October or 31 March
+  weeks_left: number
+  avg_end_bcf: number | null // 5-year average at the season's last report
+  projected_end_bcf: number | null // current + the 5-year average change over the weeks left
   current_rate_bcf_w: number | null
   seasonal_rate_bcf_w: number | null
-  weeks_to_target: number | null
-  on_track: boolean | null
   history: UsPaceWeekPoint[]
 }
 

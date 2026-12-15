@@ -76,3 +76,84 @@ def test_map_geojson_series_ids_match_eia_names(drawn_regions):
     assert {p["series_id"]: r for r, p in drawn_regions.items()} == {
         s: r for s, r in EIA_SERIES.items() if r != "US-48"
     }
+
+
+# ------------------------------------------------------------------ pace in the season
+
+
+def _flat_seasonal(start_week: int, start_level: float, step: float) -> dict[int, float]:
+    """5-year average that changes by ``step`` Bcf a week from ``start_week`` round the year."""
+    out, level = {}, start_level
+    for k in range(52):
+        out[(start_week - 1 + k) % 52 + 1] = level
+        level += step
+    return out
+
+
+def test_pace_season_follows_eia_april_to_october():
+    from datetime import date
+
+    from analytics.us_gas import pace_season
+
+    assert pace_season(date(2026, 4, 3)) == ("injection", date(2026, 10, 31))
+    assert pace_season(date(2026, 10, 30)) == ("injection", date(2026, 10, 31))
+    assert pace_season(date(2026, 11, 6)) == ("withdrawal", date(2027, 3, 31))
+    assert pace_season(date(2027, 2, 5)) == ("withdrawal", date(2027, 3, 31))
+
+
+def test_pace_in_winter_projects_to_end_of_march_with_the_average_draw():
+    """4 December 2026 (ISO week 49) at 3,811 Bcf; the average draws 100 a week. The season's last
+    report is 26 March 2027, 16 weeks on; 2026 has an ISO week 53, which reads week 52, so the
+    average falls 15 steps: 1,500 Bcf, to 2,311."""
+    from datetime import date
+
+    from analytics.us_gas import pace_stats
+
+    seas = _flat_seasonal(48, 3700.0, -100.0)  # week 49 at 3,600
+    p = pace_stats([(date(2026, 11, 27), 3834.0), (date(2026, 12, 4), 3811.0)], seas)
+    assert p["season"] == "withdrawal" and p["end_date"] == "2027-03-31"
+    assert p["weeks_left"] == 16
+    assert p["current_rate_bcf_w"] == -23.0 and p["seasonal_rate_bcf_w"] == -100.0
+    assert p["avg_end_bcf"] == 3600.0 - 15 * 100
+    assert p["projected_end_bcf"] == 3811.0 - 15 * 100
+    assert [v for _, v in p["projection"]][:2] == [3711.0, 3611.0]
+    assert p["projection"][-1] == (date(2027, 3, 26), 2311.0)
+
+
+def test_pace_in_summer_does_not_extrapolate_one_weeks_change():
+    """A record +150 Bcf week in June must not be carried forward: the projection uses the average."""
+    from datetime import date
+
+    from analytics.us_gas import pace_stats
+
+    seas = _flat_seasonal(22, 2440.0, 60.0)  # week 23 (5 June 2026) at 2,500
+    p = pace_stats([(date(2026, 5, 29), 2450.0), (date(2026, 6, 5), 2600.0)], seas)
+    assert p["season"] == "injection" and p["current_rate_bcf_w"] == 150.0
+    assert p["weeks_left"] == 21
+    assert p["projected_end_bcf"] == 2600.0 + 21 * 60
+    assert p["projected_end_bcf"] - p["avg_end_bcf"] == 100.0  # the head start, not 21 x 90
+
+
+def test_pace_week_53_reads_week_52_and_a_single_report_has_no_rate():
+    from datetime import date
+
+    from analytics.us_gas import pace_stats
+
+    seas = _flat_seasonal(1, 3000.0, -10.0)  # week 52 = 2490
+    p = pace_stats([(date(2026, 12, 31), 2500.0)], seas)  # ISO week 53
+    assert p["current_rate_bcf_w"] is None
+    assert p["projected_end_bcf"] == 2500.0 + seas[12] - seas[52]  # last report 25 March
+
+
+def test_pace_endpoint_shape(client):
+    r = client.get("/api/us-gas/pace")
+    assert r.status_code == 200, r.text
+    p = r.json()["us48"]
+    assert p["season"] in {"injection", "withdrawal"}
+    proj = [h for h in p["history"] if h["projected"] is not None]
+    assert len(proj) <= p["weeks_left"] and all(h["value_bcf"] is None for h in proj)
+    if proj and p["projected_end_bcf"] is not None:
+        assert (
+            proj[-1]["projected"] == pytest.approx(p["projected_end_bcf"], abs=0.2)
+            or len(proj) < p["weeks_left"]
+        )
