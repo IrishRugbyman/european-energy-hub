@@ -10,7 +10,8 @@ app/          FastAPI service on :8004. main.py (~6.1k lines, 109 GET endpoints)
               schemas.py (~2.4k lines of pydantic response models) + db.py (the only
               DuckDB handle) + project_paths.py (ENERGY_DB override).
 analytics/    Two different kinds of module living in one directory - see below.
-scripts/      refresh.py (the batch job) + build_us_*.py / calibrate_river_temp.py,
+scripts/      refresh.py (the batch job), update_readme.py (README headline numbers from the API,
+              run by hand after a refit) + build_us_*.py / calibrate_river_temp.py,
               which are one-shot, run by hand, and write committed artefacts.
 tests/        pytest, TestClient + a session-scoped seeded temp DuckDB. conftest.py
               owns every fixture.
@@ -98,6 +99,19 @@ fetcher and the guards apply automatically; remove one and expect a red test.
 `INGEST_TIMEOUTS` overrides exist because ENTSO-E answers 429 with a [60, 120, 240, 480]s
 backoff ladder, so a rate-limited fetcher can legitimately sit for ~15 min per chunk. Every
 value must stay under the unit's `TimeoutStartSec=3600` or it can never fire.
+
+**Order.** The phase has one time budget (`INGEST_BUDGET_S`); what does not fit is skipped. Every
+non-ENTSO-E source comes first and ENTSO-E last, gen-full before ntc and scheduled (tested). Put a
+new fetcher before the ENTSO-E block unless it is ENTSO-E.
+
+## Data age
+
+`analytics/freshness.py` is the only judge of "is this data old". `DATASETS` maps each page to its
+sources, each with the newest-date query and the age it normally stays within (`max_lag_days`, plus
+`zone_lag_days` when single zones publish later). refresh.py writes `data_freshness` after the market
+tables are committed; `/api/meta` runs `assess` against today, and `StaleBanner` words it. A new page
+or source gets an entry there. Never judge freshness on `refreshed_at_*`: that is when the job ran. A
+series that `_build_prices` carries forward must be dated with `db="market"`.
 
 ## Frozen model results and the TTL cache
 

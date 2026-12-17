@@ -1,5 +1,33 @@
 # Energy Hub Changelog
 
+## 2026-12-17 - Phase 90: pages warn on the age of the data, not of the refresh
+
+- The stale warning looked at when the refresh last ran. On 2026-12-17 that was five hours earlier, while the
+  TTF curve stood at 2026-12-11 and half the zones' generation at 2026-12-13: no page said so.
+- `analytics/freshness.py` records the newest date of every source behind each page (table `data_freshness`)
+  with the age it normally stays within; `/api/meta` returns the age as of now. Series the price table carries
+  forward (TTF, EUA, coal, NBP, Henry Hub) are dated from `market_data`, since the snapshot's last row is always
+  today. A source is judged on the date half its zones have reached; zones that stop earlier are named apart.
+- `StaleBanner` uses it on all pages with data, now also `/generation`, `/us-gas` and `/us-power`. `/prices` and
+  `/spreads` list the last real value of each source; the TTF curve shows its settlement day.
+- `/imbalance` and the landing card showed the last settled reBAP day, 11 to 20 days back, as "current" and
+  "today". They carry its date. 2026-11-26, 4 priced quarter-hours of 96 on 12-14, is complete: published late.
+- Refresh order: ENTSO-E has answered 599 since 2026-12-07 and its steps stood in the middle of the list, so on
+  most runs from 12-10 the fetch budget ran out on them and everything after was skipped, generation included.
+  ENTSO-E is now last, and within it generation goes before the border fetchers the nightly ingest also runs.
+- `/power`: the EU conditions strip, the wind/solar map colours and the zone ranking took the newest day any zone
+  had. When only Corsica had it, "EU wind" was Corsica's 30 MW (0%, 0 GW installed). They now use the newest day
+  with 90% of the installed wind and solar (2026-12-16: 38.4%, 205 GW), the strip carries its date, and the date
+  box shows the day most zones are on.
+- Corsica had no data after 2026-12-13 20:30: EDF repeated one quarter-hour and the fetcher logged the refused
+  write as a warning. Fixed in market-data within EDF's 14-day window, no quarter-hour lost.
+- `/spreads` holding period: Sharpes for k > 1 are marked daily on k staggered sub-books (da-fair-value). On one
+  snapshot, net Sharpe at k = 10, previously -> now: DE-LU 2.57 -> 1.08, FR 5.96 -> 2.25, NL 3.86 -> 1.55,
+  IT-NORD 6.16 -> 2.18, BE 4.42 -> 1.45. k = 1 is unchanged and is the best row for FR, NL and BE. The warning
+  on the page is gone.
+- README: portfolio and reBAP headline numbers are written by `backend/scripts/update_readme.py` from the API.
+  Previously -> now: portfolio Sharpe 3.80 -> 3.85, DE-LU alone 1.28 -> 1.17, reBAP signal 4.38 -> 4.43.
+
 ## 2026-12-15 - /us-gas: the season widget knows it is winter
 
 - The "injection pace" widget aimed at 1 November in every month. In December it showed a 332-day horizon,

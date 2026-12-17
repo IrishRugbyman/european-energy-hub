@@ -16,6 +16,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 import pandas as pd
+from analytics.freshness import assess
 from analytics.track_record import BASELINE as TR_BASELINE
 from analytics.track_record import EXPLAIN_UNIT as TR_EXPLAIN_UNIT
 from analytics.track_record import MIN_PAIRED_DAYS as TR_MIN_PAIRED_DAYS
@@ -461,9 +462,18 @@ def health():
     )
 
 
+def _freshness() -> tuple[list[dict], str | None]:
+    """Age of every source today, and why it is unknown when it could not be measured."""
+    rows = db.query("SELECT * FROM data_freshness")
+    if rows.empty:
+        return [], _meta_val("freshness_build_error") or "no data dates in this snapshot"
+    return assess(rows, datetime.now(UTC).date()), None
+
+
 @app.get("/api/meta", response_model=MetaResponse)
 def meta():
-    """List the countries and bidding zones present in the current snapshot."""
+    """Countries and bidding zones in the snapshot, and how old each page's data is."""
+    freshness, freshness_error = _freshness()
     cc_df = db.query("SELECT DISTINCT country FROM storage_latest ORDER BY country")
     countries = cc_df["country"].tolist() if not cc_df.empty else []
     zone_df = db.query("SELECT DISTINCT zone FROM power_latest ORDER BY zone")
@@ -475,6 +485,8 @@ def meta():
         power_refreshed_at=_meta_val("refreshed_at_power"),
         spreads_refreshed_at=_meta_val("refreshed_at_spreads"),
         imbalance_refreshed_at=_meta_val("refreshed_at_imbalance"),
+        freshness=freshness,
+        freshness_error=freshness_error,
     )
 
 
@@ -2098,6 +2110,7 @@ def prices_curve():
         """
     )
     as_of = _meta_val("refreshed_at_spreads")
+    price_date = db.scalar("SELECT MAX(latest) FROM data_freshness WHERE source = 'ttf_curve'")
     if df.empty:
         return TtfCurveResponse(as_of=as_of, rows=[])
     rows = [
@@ -2108,7 +2121,9 @@ def prices_curve():
         )
         for r in df.itertuples()
     ]
-    return TtfCurveResponse(as_of=as_of, rows=rows)
+    return TtfCurveResponse(
+        as_of=as_of, price_date=str(price_date)[:10] if price_date else None, rows=rows
+    )
 
 
 # ---- /api/track-record: the forecast desk's live record (built by analytics/track_record.py) ----
@@ -4360,14 +4375,30 @@ def generation_eu_monthly():
     return GenMonthlyResponse(rows=rows)
 
 
+# The newest day that is a picture of Europe: zones reporting at least 90% of the installed wind
+# and solar seen in the last 30 days. MAX(gen_date) alone is the day of the fastest zone, which is
+# Corsica (30 MW of wind): "EU wind 0%, 0 GW installed" on 2026-12-17.
+_CF_LATEST_CTE = """
+    latest AS (
+        SELECT MAX(gen_date) AS d FROM (
+            SELECT gen_date, mw, MAX(mw) OVER () AS full_mw FROM (
+                SELECT gen_date,
+                       SUM(COALESCE(wind_installed_mw, 0) + COALESCE(solar_installed_mw, 0)) AS mw
+                FROM capacity_factors_daily
+                WHERE gen_date >= (SELECT MAX(gen_date) FROM capacity_factors_daily)
+                                  - INTERVAL 30 DAYS
+                GROUP BY gen_date
+            )
+        ) WHERE mw >= 0.9 * full_mw
+    )
+"""
+
+
 @app.get("/api/generation/eu/cf-latest", response_model=EuCfLatestResponse)
 def generation_eu_cf_latest():
     """EU-aggregate wind and solar capacity factor for the most recent day, with same-month 5yr avg and percentile rank."""
-    today_df = db.query("""
-        WITH latest AS (
-            SELECT MAX(gen_date) AS d FROM capacity_factors_daily
-            WHERE wind_installed_mw > 0
-        )
+    today_df = db.query(f"""
+        WITH {_CF_LATEST_CTE}
         SELECT
             gen_date::VARCHAR AS gen_date,
             SUM(wind_mw) / NULLIF(SUM(wind_installed_mw), 0)  AS wind_cf,
@@ -4472,10 +4503,8 @@ def generation_eu_cf_latest():
 @app.get("/api/generation/zones/cf", response_model=ZoneCfResponse)
 def generation_zones_cf():
     """Per-zone wind and solar capacity factor for the most recent date with data."""
-    df = db.query("""
-        WITH latest AS (
-            SELECT MAX(gen_date) AS d FROM capacity_factors_daily
-        )
+    df = db.query(f"""
+        WITH {_CF_LATEST_CTE}
         SELECT c.zone,
                c.gen_date::VARCHAR AS gen_date,
                c.wind_cf,
@@ -6110,10 +6139,8 @@ def power_cf_map():
     via the fundamental value model (wind_pct coefficient is strongly negative).
     """
     _rate_limited()
-    df = db.query("""
-        WITH latest AS (
-            SELECT MAX(gen_date) AS d FROM capacity_factors_daily
-        )
+    df = db.query(f"""
+        WITH {_CF_LATEST_CTE}
         SELECT
             c.zone,
             c.gen_date::VARCHAR AS gen_date,
@@ -6214,8 +6241,8 @@ def market_pulse():
             for r in sp.itertuples()
         ]
 
-    # German reBAP today mean
-    im = db.query("SELECT today_mean FROM imbalance_latest LIMIT 1")
+    # German reBAP: mean of the last settled day, about two weeks back, so it goes with its date
+    im = db.query("SELECT current_ts, today_mean FROM imbalance_latest LIMIT 1")
     rebap_today_mean = _float(im.iloc[0]["today_mean"]) if im is not None and not im.empty else None
 
     # Fair-value z-score signal for each zone: frozen by the refresh job (empty if unbuilt).
@@ -6235,6 +6262,7 @@ def market_pulse():
         de_lu_vs_30d_pct=de_lu_vs_30d_pct,
         spreads=spreads,
         rebap_today_mean=rebap_today_mean,
+        rebap_date=str(im.iloc[0]["current_ts"])[:10] if rebap_today_mean is not None else None,
         signal=signal,
         signal_built_at=_sig_meta.get("built_at"),
     )

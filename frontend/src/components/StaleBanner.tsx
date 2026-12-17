@@ -1,58 +1,70 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { AlertTriangle } from 'lucide-react'
-
-const STALE_HOURS = 48
-
-function hoursOld(isoStr: string | null | undefined): number | null {
-  if (!isoStr) return null
-  const ms = Date.now() - new Date(isoStr).getTime()
-  return ms / 3600000
-}
+import { dataDatesText, freshnessNotice, type DatasetKey } from '@/lib/freshness'
+import { AlertTriangle, Info } from 'lucide-react'
 
 interface Props {
-  datasetKey: 'gas' | 'power' | 'spreads' | 'imbalance'
+  datasetKey: DatasetKey
   /** 'overlay': absolute bottom bar (for map pages). 'inline': top-of-content row (for scrollable pages). */
   variant?: 'overlay' | 'inline'
+  /** Inline only: also list the last real date of every source, for series carried forward. */
+  showDates?: boolean
+  /** Overlay only: extra classes, for a page with something else at the bottom of the map. */
+  className?: string
 }
 
-export function StaleBanner({ datasetKey, variant = 'overlay' }: Props) {
-  const { data } = useQuery({
-    queryKey: ['meta'],
-    queryFn: api.meta,
-    staleTime: 15 * 60 * 1000,
-  })
+function useMeta() {
+  return useQuery({ queryKey: ['meta'], queryFn: api.meta, staleTime: 15 * 60 * 1000 }).data
+}
 
-  const refreshedAt =
-    datasetKey === 'gas'
-      ? data?.gas_refreshed_at
-      : datasetKey === 'power'
-        ? data?.power_refreshed_at
-        : datasetKey === 'imbalance'
-          ? data?.imbalance_refreshed_at
-          : data?.spreads_refreshed_at
-
-  const hours = hoursOld(refreshedAt)
-  if (hours == null || hours < STALE_HOURS) return null
-
-  const content = (
-    <>
-      <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
-      Data last refreshed {Math.round(hours)}h ago. The refresh service may be delayed.
-    </>
-  )
+/** Says when the data behind a page is older than it should be (lib/freshness.ts). */
+export function StaleBanner({ datasetKey, variant = 'overlay', showDates = false, className = '' }: Props) {
+  const data = useMeta()
+  const [now] = useState(() => new Date())
+  const { warning, note } = freshnessNotice(data, datasetKey, now)
+  const dates = showDates ? dataDatesText(data, datasetKey, now) : null
 
   if (variant === 'inline') {
     return (
-      <div className="flex items-center gap-2 px-3 py-2 mb-4 bg-amber-950 border border-amber-800 rounded text-amber-300 text-xs">
-        {content}
-      </div>
+      <>
+        {warning && (
+          <div
+            role="status"
+            className="flex items-center gap-2 px-3 py-2 mb-4 bg-amber-950 border border-amber-800 rounded text-amber-300 text-xs"
+          >
+            <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+            {warning}
+          </div>
+        )}
+        {note && (
+          <div className="flex items-center gap-2 px-3 py-2 mb-4 bg-card border border-border rounded text-muted-foreground text-xs">
+            <Info className="w-3.5 h-3.5 flex-shrink-0" />
+            {note}
+          </div>
+        )}
+        {dates && <p className="mb-4 text-xs text-muted-foreground">Latest values: {dates}</p>}
+      </>
     )
   }
 
+  const text = warning ?? note
+  if (!text) return null
   return (
-    <div className="absolute bottom-0 left-0 right-0 z-[1100] flex items-center gap-2 px-4 py-2 bg-amber-950 border-t border-amber-800 text-amber-300 text-xs">
-      {content}
+    <div
+      role={warning ? 'status' : undefined}
+      className={`absolute bottom-6 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-2 w-max max-w-[calc(100%-1.5rem)] sm:max-w-[calc(100%-22rem)] px-3 py-1.5 rounded-lg border text-xs shadow-lg ${
+        warning
+          ? 'bg-amber-950 border-amber-800 text-amber-300'
+          : 'bg-card/90 backdrop-blur border-border text-muted-foreground'
+      } ${className}`}
+    >
+      {warning ? (
+        <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+      ) : (
+        <Info className="w-3.5 h-3.5 flex-shrink-0" />
+      )}
+      {warning && note ? `${warning} ${note}` : text}
     </div>
   )
 }

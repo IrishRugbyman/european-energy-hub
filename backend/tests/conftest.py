@@ -134,6 +134,22 @@ def _seed_db(path: str) -> None:
     conn.execute("CREATE TABLE meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
 
     today = date.today()
+    conn.execute("""
+        CREATE TABLE data_freshness (
+            dataset VARCHAR, source VARCHAR, label VARCHAR, dim VARCHAR,
+            latest DATE, max_lag_days INTEGER, zone_lag_days INTEGER
+        )
+    """)
+    conn.executemany(
+        "INSERT INTO data_freshness VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            ("prices", "ttf", "TTF", None, today - timedelta(days=1), 5, 5),
+            ("prices", "ttf_curve", "TTF forward curve", None, today - timedelta(days=6), 5, 5),
+            ("generation", "generation", "Generation", "FR", today - timedelta(days=1), 3, 7),
+            ("generation", "generation", "Generation", "DE-LU", today - timedelta(days=1), 3, 7),
+            ("generation", "generation", "Generation", "DK-1", today - timedelta(days=43), 3, 7),
+        ],
+    )
     start = date(today.year - 2, 1, 1)
     rows_hist = []
     for i in range((today - start).days + 1):
@@ -708,8 +724,9 @@ def _seed_db(path: str) -> None:
             wind_installed_mw REAL, solar_installed_mw REAL
         )
     """)
-    cf_rows = []
-    for i in range((today - daily_start).days + 1):
+    # Corsica alone has today: the newest day with data is not a picture of Europe
+    cf_rows = [["FR-COR", today.isoformat(), 0.0, 0.05, 0.0, 10.0, 30.0, 200.0]]
+    for i in range((today - daily_start).days):
         day = (daily_start + timedelta(days=i)).isoformat()
         solar = round(4000.0 + 2000.0 * ((i % 365 - 180) / 365), 1)
         wind = round(10000.0 + 2000.0 * ((i % 365 - 90) / 365), 1)

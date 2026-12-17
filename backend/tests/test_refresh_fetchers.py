@@ -149,3 +149,16 @@ def test_ingest_budget_leaves_room_for_the_rebuild_inside_the_unit_timeout():
     from refresh import INGEST_BUDGET_S
 
     assert INGEST_BUDGET_S <= 3600 - 600
+
+
+def test_entso_e_fetchers_run_after_every_other_source():
+    """A slow ENTSO-E must only cost ENTSO-E: whatever follows it is skipped with the budget."""
+    entso = [f.startswith("entso-e-") for f in INGEST_FETCHERS]
+    assert any(entso)
+    assert entso == sorted(entso)
+
+
+def test_generation_is_fetched_before_the_border_fetchers():
+    """gen-full has no other scheduled run; the nightly ingest covers ntc and scheduled."""
+    order = INGEST_FETCHERS.index
+    assert order("entso-e-gen-full") < min(order("entso-e-ntc"), order("entso-e-scheduled"))

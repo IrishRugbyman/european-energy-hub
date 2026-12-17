@@ -1201,7 +1201,7 @@ function SpreadsDashboard() {
 
       {rows.length > 0 && <FuelSwitchContext rows={rows} />}
 
-      <StaleBanner datasetKey="spreads" variant="inline" />
+      <StaleBanner datasetKey="spreads" variant="inline" showDates />
 
       {isLoading && <p className="text-muted-foreground text-sm">Loading...</p>}
       {error && <p className="text-destructive text-sm">API unavailable</p>}
@@ -3292,8 +3292,7 @@ function HoldingPeriodSection() {
                 )}
               </>
             )}
-            . Not an optimal holding period: k is picked after seeing the results, and the Sharpes for
-            k &gt; 1 are overstated (see the note under the chart).
+            . Not an optimal holding period: k is picked after seeing the results.
           </div>
 
           {/* Table */}
@@ -3378,11 +3377,10 @@ function HoldingPeriodSection() {
           </div>
 
           <p className="text-[10px] text-muted-foreground leading-relaxed">
-            Read the rows for k &gt; 1 as an upper bound. Each one averages overlapping k-day price changes and
-            then annualises them as if the days were independent, which understates the risk more and more as k
-            grows. Marking the same positions day by day instead (checked on 2026-12-12) removes most of the gain
-            from holding longer: k=1 is then the best row for FR, NL and BE, and FR at k=10 drops from 6.16 to
-            2.28. The k=1 row is not affected.
+            Each row is a book of k equal parts, one renewed each day and all marked to the price every
+            day, so the rows compare like for like. Until 17 Dec 2026 the rows for k &gt; 1 averaged
+            overlapping k-day price changes, which overstated them: FR at k=10 read 5.96 and is 2.25 on
+            the same data.
           </p>
         </div>
       )}

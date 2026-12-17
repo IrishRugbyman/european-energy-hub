@@ -1,7 +1,7 @@
 """Endpoint tests against the seeded DuckDB fixture."""
 
 import math
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -640,6 +640,19 @@ def test_generation_eu_cf_latest(client):
         assert 0.0 <= data["solar_cf"] <= 100.0
     if data["wind_cf_month_pct_rank"] is not None:
         assert 0.0 <= data["wind_cf_month_pct_rank"] <= 100.0
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/generation/eu/cf-latest", "/api/generation/zones/cf", "/api/power/cf-map"]
+)
+def test_capacity_factor_latest_day_skips_day_with_only_one_small_zone(client, path):
+    # seeded: DE-LU (128 GW of wind and solar) to yesterday, Corsica (0.2 GW) today
+    data = client.get(path).json()
+    assert data["gen_date"] == (date.today() - timedelta(days=1)).isoformat()
+    if "rows" in data:
+        assert [r["zone"] for r in data["rows"]] == ["DE-LU"]
+    else:
+        assert data["wind_installed_gw"] == 68
 
 
 def test_prices_curve_snapshots(client):

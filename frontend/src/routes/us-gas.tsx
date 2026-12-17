@@ -17,6 +17,8 @@ import { api, type UsStorageLatestRow, type UsPaceStats } from '@/lib/api'
 import { USGasMap } from '@/components/us-gas/USGasMap'
 import { type UsGasColorMode, vsAvgColor, impliedFillColor } from '@/lib/usGasScales'
 
+import { StaleBanner } from '@/components/StaleBanner'
+
 export const Route = createFileRoute('/us-gas')({
   component: UsGasDashboard,
 })
@@ -176,6 +178,9 @@ function UsGasDashboard() {
       {!selected && data?.rows && (
         <RegionRankings rows={data.rows} colorMode={colorMode} onSelect={setSelected} />
       )}
+
+      {/* after the legends and before the side panel: same z-index, so order decides */}
+      <StaleBanner datasetKey="us-gas" />
 
       {/* Drill-down side panel */}
       {selected && panelRow && (

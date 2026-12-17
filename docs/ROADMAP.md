@@ -395,23 +395,9 @@ temperature. It does no fetching.
 Audit of 2026-10-29: the hub is wide (10 pages, 109 endpoints, ~47k LOC) but almost all of it
 re-displays public data a desk already has. The decision content (spreads posture, imbalance
 call) is buried, stale or unscored, and nothing says what changed or how the models have done.
-No new pages until Phases 90-93 land. Freight runs the same arc (freight ROADMAP Phases 7-9).
+No new pages until Phases 91-93 land. Freight runs the same arc (freight ROADMAP Phases 7-9).
 
-### Phase 90 - Credibility fixes: no live page may show stale data as current
-
-- [ ] `rebap-de` must fail loudly (non-zero exit, so `OnFailure=alert-email` fires) when it
-      returns no new priced quarter-hour past the expected lag. The July-October hole it hid is
-      backfilled (market-data f68aa31); priced rows run 14 days behind (2026-11-30 on 12-14),
-      which matches the "~2 week lag" the page states. Open: 2026-11-26 has 4 priced
-      quarter-hours of 96, still so after the 21-day re-fetch; find out whether the source has it.
-- [ ] Data-age staleness, not refresh-age: each endpoint reports its own latest data timestamp
-      and an expected max lag; `StaleBanner` and the `/imbalance` `isStale` check use that,
-      so a frozen dataset under a fresh refresh stamp shows as stale.
-- [ ] Generate the README headline numbers (/imbalance signal, portfolio table) from the
-      endpoints instead of hand-typing them; corrected by hand on 2026-12-10.
-- [ ] `/spreads` holding-period table: recompute the k > 1 Sharpes marked daily (k staggered
-      sub-books) instead of on overlapping k-day returns, in da-fair-value
-      `compute_holding_period_sensitivity`, then drop the warning on the page.
+### Phase 90 - Credibility fixes: no live page may show stale data as current [COMPLETE 2026-12-17]
 
 ### Phase 91 - The hub's own calls on the forecast ledger
 

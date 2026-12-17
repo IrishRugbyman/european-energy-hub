@@ -71,7 +71,7 @@ function HedgePage() {
 
   return (
     <div className="p-4 h-full overflow-y-auto">
-      <StaleBanner datasetKey="spreads" variant="inline" />
+      <StaleBanner datasetKey="hedge" variant="inline" />
       <div className="max-w-6xl mx-auto space-y-4">
         <header className="space-y-1">
           <h1 className="text-xl font-semibold">Hedging policy backtest · TTF gas</h1>

@@ -10,6 +10,7 @@ import { UnifiedZonePanel } from '@/components/map/UnifiedZonePanel'
 import { BorderPanel } from '@/components/power/BorderPanel'
 import { InterconnectionLayer, type BorderKey, type InterconnMode } from '@/components/power/InterconnectionLayer'
 import { StaleBanner } from '@/components/StaleBanner'
+import { mostCommonDay, shortDay } from '@/lib/freshness'
 import { FUEL_PALETTE, renewablePctColor, carbonIntensityColor, computeCarbonIntensity, zoneName, ZONE_TO_HYDRO_COUNTRY, NO_PRICE_FILL, NO_PRICE_STROKE } from '@/lib/scales'
 
 export const Route = createFileRoute('/power')({
@@ -210,7 +211,9 @@ function EuConditionsStrip({ cf }: { cf: EuCfLatestResponse }) {
 
   return (
     <div className="flex items-center gap-3 text-xs bg-card/80 backdrop-blur border border-border rounded px-2.5 py-1.5 shadow-sm">
-      <span className="text-muted-foreground font-medium">EU conditions</span>
+      <span className="text-muted-foreground font-medium">
+        EU conditions{cf.gen_date ? `, ${shortDay(cf.gen_date, new Date())}` : ''}
+      </span>
       <span className="text-muted-foreground">|</span>
       <span>
         <span className="text-muted-foreground">Wind </span>
@@ -388,7 +391,7 @@ function MapDashboard() {
   const weightedCI = ciTotalMW > 0
     ? Math.round(zonesWithCI.reduce((s, z) => s + (z.ci ?? 0) * z.mw, 0) / ciTotalMW)
     : null
-  const genDate = genData?.zones[0]?.gen_date ?? null
+  const genDate = mostCommonDay((genData?.zones ?? []).map((z) => z.gen_date))
   const minDate = genData?.min_date ?? undefined
   const maxDate = genData?.max_date ?? undefined
   const isHistorical = !!urlDate && urlDate !== maxDate
@@ -484,7 +487,7 @@ function MapDashboard() {
           <div className="flex items-center gap-1.5">
             <input
               type="date"
-              value={urlDate ?? maxDate ?? ''}
+              value={urlDate ?? genDate ?? ''}
               min={minDate}
               max={maxDate}
               onChange={(e) => setDate(e.target.value)}
@@ -654,7 +657,8 @@ function MapDashboard() {
         </EuroMap>
       </div>
 
-      <StaleBanner datasetKey="power" />
+      {/* above the EU conditions strip */}
+      <StaleBanner datasetKey="power" className="sm:bottom-24 lg:bottom-16" />
 
       {/* Nuclear heat risk alert - shown when any FR plant is at warning or critical */}
       {heatRiskData && (heatRiskData.capacity_critical_mw > 0 || heatRiskData.capacity_warning_mw > 0) && (() => {

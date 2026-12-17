@@ -40,6 +40,7 @@ from analytics.battery import build_battery_tables
 from analytics.congestion import build_congestion_tables
 from analytics.divergence import build_divergence_tables
 from analytics.flows import build_flows_tables
+from analytics.freshness import assess, build_freshness
 from analytics.frozen import freeze_snapshot
 from analytics.gas import build_facilities_table, build_storage_tables
 from analytics.gas_flows import build_gas_flows_tables
@@ -61,8 +62,11 @@ from analytics.us_gas import build_us_storage_tables
 from analytics.us_plants import build_us_plants_table
 from analytics.us_power import build_us_power_tables
 
-# Fetchers run before every rebuild. Order matters only in that cheap ones go first,
-# so a hang in a slow ENTSO-E call cannot starve the rest.
+# Fetchers run before every rebuild, inside one time budget (INGEST_BUDGET_S), so order decides
+# what is lost when ENTSO-E is slow: every other source first, then ENTSO-E. From 2026-12-10 to
+# 12-17 the ENTSO-E steps stood in the middle and used the budget up on most runs; the sources
+# after them were skipped, among them Corsica, which EDF deletes after 14 days. Within ENTSO-E,
+# gen-full goes before the border fetchers: the nightly ingest also runs those, never gen-full.
 #
 # NOT in this list on purpose:
 #   smard-imbalance-de - disabled fetcher, raises on call. SMARD module 4169 is the
@@ -80,11 +84,6 @@ INGEST_FETCHERS = [
     # EEX primary auctions set the EUA level (load_eua_calibrated_daily rescales CO2.L)
     "eex-eua-auctions",
     "coal-api2",
-    "entso-e-prices",
-    "entso-e-ntc",
-    "entso-e-scheduled",
-    "entso-e-gen-full",
-    "entso-e-hydro",
     # Corsica (FR-COR) is not an ENTSO-E zone, so entso-e-gen-full never sees it. EDF's
     # realtime feed keeps only a rolling 14-day window, so this must run at least once a
     # fortnight or the intervening days are lost for good.
@@ -101,6 +100,11 @@ INGEST_FETCHERS = [
     # goes stale while the reBAP columns next to it keep updating.
     "nrv-saldo-de",
     "worldmonitor",
+    "entso-e-prices",
+    "entso-e-gen-full",
+    "entso-e-hydro",
+    "entso-e-ntc",
+    "entso-e-scheduled",
 ]
 
 # Per-fetcher subprocess timeouts in seconds. Anything unlisted gets DEFAULT_INGEST_TIMEOUT.
@@ -361,6 +365,8 @@ def rebuild(skip_ingest: bool = False) -> None:
         conn.close()
         ENERGY_DB_TMP.unlink(missing_ok=True)
         raise
+    # After the commit: an error while measuring must not abort the transaction above.
+    _write_freshness(conn)
     conn.close()
 
     # Second pass (Wave 3): freeze the model results the API serves, built from the market
@@ -381,6 +387,42 @@ def rebuild(skip_ingest: bool = False) -> None:
     # the swap and reopen the file on the next request.
     ENERGY_DB_TS.write_text(now_iso)
     logger.info(f"energy_hub.duckdb rebuilt at {now_iso}")
+
+
+def _write_freshness(conn: duckdb.DuckDBPyConnection) -> None:
+    """Record how recent each source is (analytics/freshness.py), read from the new snapshot.
+
+    Failing to measure must not lose the rebuild, nor read as "everything is fresh": the table
+    stays empty and the API reports the error, which the pages show.
+    """
+    conn.execute("""
+        CREATE OR REPLACE TABLE data_freshness (
+            dataset VARCHAR, source VARCHAR, label VARCHAR, dim VARCHAR,
+            latest DATE, max_lag_days INTEGER, zone_lag_days INTEGER
+        )
+    """)
+    from loaders._base import _query, get_read_conn
+
+    error = ""
+    try:
+        market = get_read_conn()
+        try:
+            rows = build_freshness(
+                lambda sql: conn.execute(sql).df(), lambda sql: _query(market, sql)
+            )
+        finally:
+            market.close()
+        conn.register("_fresh", rows)
+        conn.execute("INSERT INTO data_freshness SELECT * FROM _fresh")
+        conn.unregister("_fresh")
+        old = [r for r in assess(rows, datetime.now(UTC).date()) if r["stale"] or r["behind"]]
+        for r in old:
+            zones = ", ".join(f"{b['name']} {b['latest']}" for b in r["behind"])
+            logger.warning(f"old data on {r['dataset']}: {r['label']} {zones or r['latest']}")
+    except Exception as exc:
+        error = repr(exc)
+        logger.warning(f"data freshness not measured: {error}")
+    conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", ["freshness_build_error", error])
 
 
 def _write_storage(conn: duckdb.DuckDBPyConnection, tables: dict) -> None:

@@ -21,6 +21,7 @@ import {
 } from 'recharts'
 import { api, type ImbalanceDailyPoint, type ImbalanceRecentPoint, type ImbalanceHourlyPoint, type BatteryHourlyPoint, type ImbalanceMonthlyRow, type RebapSignalResponse, type RebapEquityPoint, type RebapZscoreCorrelationResponse, type RebapZscoreDoseBucket, type RebapZscoreScatterPoint } from '@/lib/api'
 import { StaleBanner } from '@/components/StaleBanner'
+import { shortDay } from '@/lib/freshness'
 import { FrozenStamp } from '@/components/FrozenStamp'
 
 export const Route = createFileRoute('/imbalance')({
@@ -88,17 +89,14 @@ function ImbalanceDashboard() {
   const recentChart = buildRecentChart(recent)
   const dailyChart = buildDailyChart(daily, window)
 
-  const isStale = data?.as_of
-    ? (now - new Date(data.as_of).getTime()) > 48 * 3600 * 1000
-    : false
-
   // Quality-assured reBAP structurally lags ~2 weeks at the source (Netztransparenz) - this is
   // a publication characteristic, not a refresh-pipeline problem, so it gets its own neutral
-  // note rather than sharing the amber "may be stale" banner below.
+  // note; StaleBanner turns amber only when the lag passes what the source normally shows.
   const lagDays = latest?.current_ts
     ? Math.floor((now - new Date(latest.current_ts).getTime()) / 86400000)
     : null
   const latestDateStr = latest?.current_ts ? latest.current_ts.slice(0, 10) : null
+  const latestDay = latestDateStr ? shortDay(latestDateStr, new Date(now)) : 'latest day'
 
   return (
     <div className="h-full overflow-y-auto bg-background">
@@ -114,13 +112,13 @@ function ImbalanceDashboard() {
         {/* Now cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <NowCard
-            label="Current reBAP"
+            label="Latest settled reBAP"
             value={latest ? fmt(latest.rebap_eur_mwh) : isLoading ? 'Loading...' : '--'}
             highlight
           />
-          <NowCard label="Today mean" value={fmt(latest?.today_mean)} />
-          <NowCard label="Today min" value={fmt(latest?.today_min)} />
-          <NowCard label="Today max" value={fmt(latest?.today_max)} />
+          <NowCard label={`Mean, ${latestDay}`} value={fmt(latest?.today_mean)} />
+          <NowCard label={`Min, ${latestDay}`} value={fmt(latest?.today_min)} />
+          <NowCard label={`Max, ${latestDay}`} value={fmt(latest?.today_max)} />
         </div>
 
         {latestDateStr && (
@@ -131,11 +129,7 @@ function ImbalanceDashboard() {
           </div>
         )}
 
-        {isStale && (
-          <div className="text-xs text-amber-400 bg-amber-400/10 border border-amber-400/20 rounded px-3 py-2">
-            Data may be stale (last refresh: {data?.as_of ? new Date(data.as_of).toUTCString() : 'unknown'})
-          </div>
-        )}
+        <StaleBanner datasetKey="imbalance" variant="inline" />
 
         {error && (
           <div className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded px-3 py-2">
@@ -334,8 +328,6 @@ function ImbalanceDashboard() {
           </p>
         </div>
       </div>
-
-      <StaleBanner datasetKey="imbalance" variant="inline" />
     </div>
   )
 }

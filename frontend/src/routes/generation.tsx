@@ -8,6 +8,8 @@ import {
   XAxis, YAxis, ZAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine,
 } from 'recharts'
 
+import { StaleBanner } from '@/components/StaleBanner'
+
 export const Route = createFileRoute('/generation')({
   component: GenerationTrends,
 })
@@ -2143,6 +2145,7 @@ function GenerationTrends() {
 
   return (
     <div className="p-4 h-full overflow-y-auto" id="gen-scroll-root">
+      <StaleBanner datasetKey="generation" variant="inline" />
       {/* Section jump nav */}
       <nav className="flex flex-wrap gap-x-3 gap-y-1 mb-4 text-[10px] text-muted-foreground border-b border-border pb-2">
         <a href="#gen-eu-overview" className="hover:text-foreground transition-colors">EU Overview</a>

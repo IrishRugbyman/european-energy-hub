@@ -37,6 +37,11 @@ data source and map attribution: update it when a source is added) and the 404 c
 
 `/track-record` (Tools) is the forecast desk's live record: latest forecast fan, live metrics next to the stored backtest, cumulative CRPS vs naive, backtest by year, ledger rows, methods. Its logic (labels, metric-row join, cumulative series, fan rows) is `lib/trackRecord.ts`, tested; the endpoints are `api.trackRecordSummary/Latest/Days/Explain/Importance`, staleTime 15 min. `components/track/WhyThisForecast.tsx` draws the SHAP split of one issued forecast and the average over the stored backtest; both are read from the desk's `prediction.explain`, never recomputed here. It renders an explicit empty state (no scored day yet is the normal state at launch): never draw an estimate in its place.
 
+`components/StaleBanner.tsx` says when a page's data is old (`datasetKey` = a key of `DATASETS` in the
+backend's `analytics/freshness.py`; wording in `lib/freshness.ts`, tested). Never compute staleness
+from an `as_of` that is the refresh time, and never label a value "current" or "today" without its date
+when the source lags.
+
 `/map` redirects to `/power`, which is the live unified price + generation dashboard. The
 root CLAUDE.md describes the redirect in the opposite direction; the code is the truth here.
 
@@ -145,7 +150,7 @@ Section-local chart helpers and tooltip components stay co-located with their se
 
 - Every panel handles three states: loading, empty, and data. The backend returns
   empty-but-valid bodies routinely, so empty is a normal path, not an error path.
-- `StaleBanner` warns when its dataset is >48 h old. Use `variant="overlay"` on map pages and
+- `StaleBanner` warns on the age of the data (see Routing above). Use `variant="overlay"` on map pages and
   `variant="inline"` on scrollable ones, and pass the right `datasetKey` (`gas` | `power` |
   `spreads` | `imbalance`) - it reads the matching `refreshed_at_*` from `/api/meta`.
 - A chart must not draw across a data gap. Emit `null` for absent periods so recharts breaks

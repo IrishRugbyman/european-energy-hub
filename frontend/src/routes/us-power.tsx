@@ -16,6 +16,8 @@ import { api, type UsPowerRegionLatest, type UsPowerHourlyPoint } from '@/lib/ap
 import { USPowerMap } from '@/components/us-power/USPowerMap'
 import { type UsPowerColorMode, computeRePct, ngPctColor, rePctColor, totalMwhColor } from '@/lib/usPowerScales'
 
+import { StaleBanner } from '@/components/StaleBanner'
+
 export const Route = createFileRoute('/us-power')({
   component: UsPowerDashboard,
 })
@@ -194,6 +196,9 @@ function UsPowerDashboard() {
       {!selected && data?.regions && (
         <RegionRankings regions={data.regions} colorMode={colorMode} onSelect={setSelected} />
       )}
+
+      {/* after the legends and before the side panel: same z-index, so order decides */}
+      <StaleBanner datasetKey="us-power" />
 
       {/* Drill-down panel */}
       {selected && selectedRegion && (

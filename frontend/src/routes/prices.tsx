@@ -643,7 +643,7 @@ function TtfCurveShift({ snapshots }: { snapshots: TtfCurveSnapshotRow[] }) {
   )
 }
 
-function TtfForwardCurve({ rows }: { rows: TtfCurvePoint[] }) {
+function TtfForwardCurve({ rows, priceDate }: { rows: TtfCurvePoint[]; priceDate: string | null }) {
   if (rows.length === 0) return null
 
   const spotApprox = rows[0]?.settlement ?? null
@@ -652,6 +652,7 @@ function TtfForwardCurve({ rows }: { rows: TtfCurvePoint[] }) {
     <div className="bg-card border border-border rounded-lg p-4">
       <div className="flex items-center gap-4 mb-3">
         <h2 className="text-sm font-semibold text-foreground">TTF forward curve (€/MWh)</h2>
+        {priceDate && <span className="text-xs text-muted-foreground">settlement of {priceDate}</span>}
         <div className="flex items-center gap-3 ml-auto text-xs text-muted-foreground">
           {[
             { label: 'Quarterly', color: TENOR_COLORS.Q1 },
@@ -1875,7 +1876,7 @@ function PricesDashboard() {
         </div>
       </div>
 
-      <StaleBanner datasetKey="spreads" variant="inline" />
+      <StaleBanner datasetKey="prices" variant="inline" showDates />
 
       {isLoading && <p className="text-muted-foreground text-sm">Loading...</p>}
       {error && <p className="text-destructive text-sm">API unavailable</p>}
@@ -1889,7 +1890,7 @@ function PricesDashboard() {
             <PricesChart rows={rows} window={window} indexed={indexed} />
           </div>
 
-          {curveRows.length > 0 && <TtfForwardCurve rows={curveRows} />}
+          {curveRows.length > 0 && <TtfForwardCurve rows={curveRows} priceDate={curveData?.price_date ?? null} />}
           <TtfCurveShift snapshots={curveSnapshotsData?.rows ?? []} />
           <CorrelationMatrix rows={rows} />
           {(regimeData?.rows?.length ?? 0) > 0 && <PriceRegimeCharts rows={regimeData!.rows} />}

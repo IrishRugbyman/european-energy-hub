@@ -15,6 +15,7 @@ import {
   Minus,
 } from 'lucide-react'
 import { api, type MarketPulseResponse, type MarketPulseSpread, type NuclearHeatRiskResponse } from '@/lib/api'
+import { shortDay } from '@/lib/freshness'
 
 export const Route = createFileRoute('/')({
   component: LandingPage,
@@ -323,7 +324,7 @@ function MarketPulse() {
         {data.rebap_today_mean != null && (
           <PulseCard
             to="/imbalance"
-            label="reBAP"
+            label={data.rebap_date ? `reBAP ${shortDay(data.rebap_date, new Date())}` : 'reBAP'}
             value={fmtInt(data.rebap_today_mean)}
             unit="EUR/MWh"
           />

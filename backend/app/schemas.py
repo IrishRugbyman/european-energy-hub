@@ -20,6 +20,25 @@ class HealthResponse(BaseModel):
     refreshed_at_power: str | None = None
 
 
+class BehindZone(BaseModel):
+    name: str
+    latest: str
+    age_days: int
+
+
+class SourceFreshness(BaseModel):
+    """Age of one source behind a page, from the data's own dates (analytics/freshness.py)."""
+
+    dataset: str
+    source: str
+    label: str
+    latest: str | None
+    age_days: int | None
+    max_lag_days: int
+    stale: bool
+    behind: list[BehindZone] = []
+
+
 class MetaResponse(BaseModel):
     gas_countries: list[str]
     gas_refreshed_at: str | None = None
@@ -27,6 +46,8 @@ class MetaResponse(BaseModel):
     power_refreshed_at: str | None = None
     spreads_refreshed_at: str | None = None
     imbalance_refreshed_at: str | None = None
+    freshness: list[SourceFreshness] = []
+    freshness_error: str | None = None
 
 
 # Gas map
@@ -319,6 +340,7 @@ class TtfCurvePoint(BaseModel):
 
 class TtfCurveResponse(BaseModel):
     as_of: str | None
+    price_date: str | None = None  # settlement day of the curve; as_of is the refresh time
     rows: list[TtfCurvePoint]
 
 
@@ -1791,6 +1813,7 @@ class MarketPulseResponse(BaseModel):
     de_lu_vs_30d_pct: float | None
     spreads: list[MarketPulseSpread]
     rebap_today_mean: float | None
+    rebap_date: str | None = None  # the day that mean is for: prices settle ~2 weeks late
     signal: list[MarketPulseSignal]
     signal_built_at: str | None = None  # when the frozen z-score strip was fitted
 

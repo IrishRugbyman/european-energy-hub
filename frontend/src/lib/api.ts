@@ -135,6 +135,17 @@ export interface GasCountryResponse {
   pace: GasPaceStats | null
 }
 
+export interface SourceFreshness {
+  dataset: string
+  source: string
+  label: string
+  latest: string | null
+  age_days: number | null
+  max_lag_days: number
+  stale: boolean
+  behind: { name: string; latest: string; age_days: number }[]
+}
+
 export interface MetaResponse {
   gas_countries: string[]
   gas_refreshed_at: string | null
@@ -142,6 +153,8 @@ export interface MetaResponse {
   power_refreshed_at: string | null
   spreads_refreshed_at: string | null
   imbalance_refreshed_at: string | null
+  freshness: SourceFreshness[]
+  freshness_error: string | null
 }
 
 export interface LngLatestRow {
@@ -606,6 +619,7 @@ export interface TtfCurvePoint {
 
 export interface TtfCurveResponse {
   as_of: string | null
+  price_date: string | null
   rows: TtfCurvePoint[]
 }
 
@@ -2870,6 +2884,7 @@ export interface MarketPulseResponse {
   de_lu_vs_30d_pct: number | null
   spreads: MarketPulseSpread[]
   rebap_today_mean: number | null
+  rebap_date: string | null
   signal: MarketPulseSignal[]
 }
 
