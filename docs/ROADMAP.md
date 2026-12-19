@@ -403,11 +403,10 @@ No new pages until Phases 91-93 land. Freight runs the same arc (freight ROADMAP
 
 The ledger exists (`forecast_ledger` in `market_data`, insert-only under a trigger) and the "Hub calls" tab of
 `/track-record` shows the two calls live since 2026-12-19: the `/spreads` reading (`docs/PREREG-hub-calls.md`) and
-the imbalance direction (`docs/PREREG-hub-calls-imbalance.md`). Two are left. Each gets its own PREREG file (claim,
-target, scoring, reference with no model, the backtest it is held to) before its first row is logged.
+the imbalance direction (`docs/PREREG-hub-calls-imbalance.md`). One is left; it gets its own PREREG file (claim,
+target, scoring, reference with no model, the backtest it is held to) before its first row is logged. The fourth, p2_d1,
+was dropped on 2026-12-19 (CHANGELOG).
 
-- [ ] The `p2-imbalance` p2_d1 model (AUC 0.647 against 0.591 for the calendar, on inputs of D-1): first check which
-      of its inputs exist at the evening refresh. The reBAP is 11 to 20 days late.
 - [ ] Nuclear heat-risk alert level.
 - [ ] Imbalance call: verdict at 250 scored days (about September 2027). In the replay it does not beat the weekday: decide
       before then whether `/imbalance` should keep showing the signal, whose 65.6% uses inputs not yet published.

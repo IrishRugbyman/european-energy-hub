@@ -1,5 +1,28 @@
 # Energy Hub Changelog
 
+## 2026-12-19 - Phase 91: p2_d1 checked and dropped, a price rule beats it
+
+- Question: can the `p2-imbalance` p2_d1 model (is the hour's reBAP above its trailing 168 h median) go on the ledger?
+  **Inputs: yes.** The DE-LU wind, solar and load forecasts of D are stored by 17:30 UTC on D-1 every evening since
+  2026-12-11, and no feature reads the reBAP.
+- Re-scored by live rules, one configuration fixed before the scores were read: features, target and LightGBM settings of
+  `p2_d1.json`, refit on the 1st of each month on the 730 days ending 21 days earlier (reBAP lag), 2024-01 to 2026-11.
+  Price rule: the hour's day-ahead price is above its own trailing 168 h median. It is public by the afternoon of D-1.
+
+| hit rate | model | hour of the week | price rule |
+|---|---|---|---|
+| 2024 | 59.6% | 56.2% | 62.9% |
+| 2025 | 65.4% | 59.4% | 70.4% |
+| 2026 (to November) | 71.1% | 64.5% | 77.2% |
+| all | 65.1% | 59.9% | 69.9% |
+
+- The edge over the calendar is real, also on 2025-04 to 2026-11, which p2-imbalance had never scored (AUC 0.762 against
+  0.674 for the hour of the week, +0.088 [+0.070, +0.104]). The price rule is better still: model minus price rule -4.8
+  points [-5.7, -3.7], AUC 0.713 against 0.772. The reBAP largely follows the day-ahead price.
+- **Decision: no call.** 25,000 hours already give the answer. The price rule was chosen after the model's scores were
+  seen; it is the only one tried. Model and price rule are compared on the 25,341 hours with a price, the hour of the week
+  on all 25,485. Forecasts are as stored today, not as first published. One-off script, not kept.
+
 ## 2026-12-19 - Phase 91, call 2 of 4: the next-day imbalance direction goes on the ledger
 
 - The evening refresh logs whether the reBAP of tomorrow will average above or below its last five days, with a probability
