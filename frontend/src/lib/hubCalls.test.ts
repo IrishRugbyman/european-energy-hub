@@ -1,13 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import type { HubCallBacktestRow, HubCallRow, HubCallSummaryRow, ImbalanceCallBacktestRow } from '@/lib/api'
+import type {
+  HeatCallBacktestRow,
+  HeatCallSummary,
+  HubCallBacktestRow,
+  HubCallRow,
+  HubCallSummaryRow,
+  ImbalanceCallBacktestRow,
+} from '@/lib/api'
 import {
   backtestAtLiveLag,
   callText,
+  heatOutcomeText,
+  heatReferenceText,
+  heatScoreReady,
   hitText,
   imbalanceOutcomeText,
   imbalanceReferenceText,
   outcomeText,
+  plantName,
   referenceText,
+  shareText,
   zoneList,
 } from '@/lib/hubCalls'
 
@@ -140,5 +152,52 @@ describe('imbalance calls', () => {
     expect(imbalanceOutcomeText({ status: 'no_observation', hit: null })).toBe('never published')
     expect(imbalanceOutcomeText({ status: 'observed', hit: true })).toBe('hit')
     expect(imbalanceOutcomeText({ status: 'observed', hit: false })).toBe('miss')
+  })
+})
+
+describe('heat calls', () => {
+  const scores = {
+    n_scored: 100, n_cut: 10, n_alert: 20, n_ref: 9, n_hit: 5, n_ref_hit: 6,
+    precision: 0.25, recall: 0.5, csi: 0.2, ref_precision: 0.667, ref_recall: 0.6, ref_csi: 0.46,
+  }
+  const row = (o: Partial<HeatCallBacktestRow>): HeatCallBacktestRow => ({
+    ...scores, scope: 'all', key: 'all', diff_lo: -0.4, diff_hi: -0.1, first_day: '2021-05-01', last_day: '2026-09-30', ...o,
+  })
+
+  it('compares the alert with the rule without weather, by the interval', () => {
+    expect(heatReferenceText([row({})])).toBe(
+      'In the backtest 25% of alerts were followed by a cut, and 50% of cuts had an alert. ' +
+        'For the rule without weather it was 67% and 60%: that rule does better overall.',
+    )
+    expect(heatReferenceText([row({ diff_hi: 0.1 })])).toContain('too close to separate')
+    expect(heatReferenceText([row({ diff_lo: 0.1, diff_hi: 0.2 })])).toContain('the alert does better')
+  })
+
+  it('reads all summers, never one summer or plant, and is silent without them', () => {
+    expect(heatReferenceText([row({ scope: 'year', key: '2022' }), row({ scope: 'plant', key: 'BUGEY' })])).toBe('')
+    expect(heatReferenceText([row({ precision: null })])).toBe('')
+  })
+
+  it('words every outcome, a quiet day included', () => {
+    const t = (alert: boolean, cut: boolean | null, status: 'pending' | 'observed' | 'no_observation' = 'observed') =>
+      heatOutcomeText({ alert, cut, status })
+    expect(t(true, null, 'pending')).toBe('waiting for the day')
+    expect(t(true, null, 'no_observation')).toBe('never observed')
+    expect([t(true, true), t(true, false), t(false, true), t(false, false)]).toEqual([
+      'cut, as called', 'no cut, false alarm', 'cut, missed', 'no cut',
+    ])
+  })
+
+  it('shows counts until enough plant-days had an alert or a cut', () => {
+    const s = (o: Partial<HeatCallSummary>): HeatCallSummary => ({ ...scores, n_calls: 100, n_pending: 0, n_expired: 0, ...o })
+    expect(heatScoreReady(s({}), 30)).toBe(false) // 20 alerts + 10 cuts, 5 of them the same day: 25
+    expect(heatScoreReady(s({ n_alert: 25 }), 30)).toBe(true)
+    expect(shareText(5, 20)).toBe('25% (5 of 20)')
+    expect(shareText(5, 20, false)).toBe('5 of 20')
+    expect(shareText(0, 0)).toBe('-')
+  })
+
+  it('names plants as the generation page does', () => {
+    expect(['SAINT_ALBAN', 'CRUAS', 'BUGEY'].map(plantName)).toEqual(['Saint-Alban', 'Cruas-Meysse', 'Bugey'])
   })
 })

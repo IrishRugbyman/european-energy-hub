@@ -2807,6 +2807,61 @@ class ImbalanceCallsResponse(BaseModel):
     recent: list[ImbalanceCallRow]  # newest day first
 
 
+class HeatCallScores(BaseModel):
+    """Plant-days of the heat alert; ``ref_*`` is the rule "cut two days earlier" on the same days."""
+
+    n_scored: int
+    n_cut: int
+    n_alert: int
+    n_ref: int
+    n_hit: int
+    n_ref_hit: int
+    precision: float | None  # alerts followed by a cut
+    recall: float | None  # cuts that had an alert
+    csi: float | None  # hits / (hits + false alarms + misses)
+    ref_precision: float | None
+    ref_recall: float | None
+    ref_csi: float | None
+
+
+class HeatCallSummary(HeatCallScores):
+    n_calls: int
+    n_pending: int
+    n_expired: int
+
+
+class HeatCallBacktestRow(HeatCallScores):
+    scope: str  # all | year | plant
+    key: str  # all | a summer | a plant code
+    diff_lo: float | None  # 95% interval of csi - ref_csi; None per plant
+    diff_hi: float | None
+    first_day: str
+    last_day: str
+
+
+class HeatCallRow(BaseModel):
+    target_date: str
+    plant_code: str
+    issued_at: str
+    level: str  # normal | watch | warning | critical
+    alert: bool
+    reference: bool
+    temp_max_c: float
+    river_c: float
+    status: str  # pending | observed | no_observation
+    cut: bool | None
+
+
+class HeatCallsResponse(BaseModel):
+    built_at: str | None
+    build_error: str | None
+    min_events: int  # alerts or cuts scored before a live score is read as more than counts
+    summary: HeatCallSummary | None  # None before the first call
+    backtest: list[HeatCallBacktestRow]
+    backtest_run_id: str | None
+    recent: list[HeatCallRow]  # newest day first; only days with an alert or a cut
+
+
 class HubCallsResponse(BaseModel):
     built_at: str | None
     build_error: str | None

@@ -17,6 +17,7 @@ from typing import Any
 
 import pandas as pd
 from analytics.freshness import assess
+from analytics.heat_calls import MIN_EVENTS as HEAT_MIN_EVENTS
 from analytics.hub_calls import MIN_SCORED as HC_MIN_SCORED
 from analytics.imbalance_calls import MIN_SCORED as IC_MIN_SCORED
 from analytics.track_record import BASELINE as TR_BASELINE
@@ -143,6 +144,10 @@ from .schemas import (
     GenTrendsResponse,
     GenZoneResponse,
     HealthResponse,
+    HeatCallBacktestRow,
+    HeatCallRow,
+    HeatCallsResponse,
+    HeatCallSummary,
     HedgeMonth,
     HedgePolicy,
     HedgePurchase,
@@ -2542,6 +2547,65 @@ def track_record_imbalance_calls():
                 excess=_float(r.excess),
                 hit=None if pd.isna(r.hit) else bool(r.hit),
                 weekday_hit=None if pd.isna(r.weekday_hit) else bool(r.weekday_hit),
+            )
+            for r in recent.itertuples(index=False)
+        ],
+    )
+
+
+@app.get("/api/track-record/heat-calls", response_model=HeatCallsResponse)
+def track_record_heat_calls():
+    """The nuclear heat alert as logged on the forecast ledger, beside its replay.
+
+    Empty-but-valid before the first call (none is issued from October to April);
+    ``build_error`` says when the build failed instead.
+    """
+    summary = db.query("SELECT * FROM heat_calls_summary")
+    backtest = db.query(
+        "SELECT * FROM heat_calls_backtest ORDER BY scope = 'all' DESC, scope = 'year' DESC, key"
+    )
+    recent = db.query(
+        "SELECT * FROM heat_calls_ledger WHERE alert OR cut "
+        "ORDER BY target_date DESC, plant_code LIMIT ?",
+        [HUB_CALLS_RECENT],
+    )
+    counts = ("n_scored", "n_cut", "n_alert", "n_ref", "n_hit", "n_ref_hit")
+    scores = ("precision", "recall", "csi", "ref_precision", "ref_recall", "ref_csi")
+    s = None if summary.empty else summary.iloc[0]
+    return HeatCallsResponse(
+        built_at=_meta_val("refreshed_at_heat_calls"),
+        build_error=_meta_val("heat_calls_build_error") or None,
+        min_events=HEAT_MIN_EVENTS,
+        summary=None
+        if s is None
+        else HeatCallSummary(
+            **{k: int(s[k]) for k in (*counts, "n_calls", "n_pending", "n_expired")},
+            **{k: _float(s[k]) for k in scores},
+        ),
+        backtest=[
+            HeatCallBacktestRow(
+                scope=str(r.scope),
+                key=str(r.key),
+                first_day=str(pd.Timestamp(r.first_day).date()),
+                last_day=str(pd.Timestamp(r.last_day).date()),
+                **{k: int(getattr(r, k)) for k in counts},
+                **{k: _float(getattr(r, k)) for k in (*scores, "diff_lo", "diff_hi")},
+            )
+            for r in backtest.itertuples(index=False)
+        ],
+        backtest_run_id=None if backtest.empty else str(backtest["run_id"].iloc[0]),
+        recent=[
+            HeatCallRow(
+                target_date=str(pd.Timestamp(r.target_date).date()),
+                plant_code=str(r.plant_code),
+                issued_at=str(r.issued_at),
+                level=str(r.level),
+                alert=bool(r.alert),
+                reference=bool(r.reference),
+                temp_max_c=float(r.temp_max_c),
+                river_c=float(r.river_c),
+                status=str(r.status),
+                cut=None if pd.isna(r.cut) else bool(r.cut),
             )
             for r in recent.itertuples(index=False)
         ],

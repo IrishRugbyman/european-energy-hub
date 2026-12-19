@@ -1782,6 +1782,59 @@ export interface ImbalanceCallsResponse {
   recent: ImbalanceCallRow[]
 }
 
+interface HeatCallScores {
+  n_scored: number // plant-days
+  n_cut: number
+  n_alert: number
+  n_ref: number // days the no-weather rule would have alerted
+  n_hit: number
+  n_ref_hit: number
+  precision: number | null // alerts followed by a cut
+  recall: number | null // cuts that had an alert
+  csi: number | null // hits / (hits + false alarms + misses)
+  ref_precision: number | null
+  ref_recall: number | null
+  ref_csi: number | null
+}
+
+export interface HeatCallSummary extends HeatCallScores {
+  n_calls: number
+  n_pending: number
+  n_expired: number
+}
+
+export interface HeatCallBacktestRow extends HeatCallScores {
+  scope: 'all' | 'year' | 'plant'
+  key: string
+  diff_lo: number | null // 95% interval of csi - ref_csi
+  diff_hi: number | null
+  first_day: string
+  last_day: string
+}
+
+export interface HeatCallRow {
+  target_date: string
+  plant_code: string
+  issued_at: string
+  level: 'normal' | 'watch' | 'warning' | 'critical'
+  alert: boolean
+  reference: boolean
+  temp_max_c: number
+  river_c: number
+  status: 'pending' | 'observed' | 'no_observation'
+  cut: boolean | null
+}
+
+export interface HeatCallsResponse {
+  built_at: string | null
+  build_error: string | null
+  min_events: number
+  summary: HeatCallSummary | null
+  backtest: HeatCallBacktestRow[]
+  backtest_run_id: string | null
+  recent: HeatCallRow[]
+}
+
 export interface HubCallsResponse {
   built_at: string | null
   build_error: string | null
@@ -1796,6 +1849,7 @@ export interface HubCallsResponse {
 export const api = {
   trackRecordHubCalls: () => get<HubCallsResponse>('/track-record/hub-calls'),
   trackRecordImbalanceCalls: () => get<ImbalanceCallsResponse>('/track-record/imbalance-calls'),
+  trackRecordHeatCalls: () => get<HeatCallsResponse>('/track-record/heat-calls'),
   trackRecordGas: () => get<GasRecordResponse>('/track-record/gas-storage'),
   trackRecordExplain: (model: string | null, day: string | null) => {
     const q = [model && `model=${encodeURIComponent(model)}`, day && `day=${encodeURIComponent(day)}`].filter(Boolean)

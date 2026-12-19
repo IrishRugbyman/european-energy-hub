@@ -1,5 +1,8 @@
 /** Display logic of the hub-calls tab on /track-record (no React, no recharts: unit-tested). */
 import type {
+  HeatCallBacktestRow,
+  HeatCallRow,
+  HeatCallSummary,
   HubCallBacktestRow,
   HubCallRow,
   HubCallSummaryRow,
@@ -87,4 +90,47 @@ export function imbalanceReferenceText(backtest: ImbalanceCallBacktestRow[]): st
         ? 'the model does worse'
         : 'the model shows no gain over it'
   return `In the backtest the weekday was right ${pct(b.weekday_hit)} of the time and the model ${pct(b.hit_rate)}: ${verdict}.`
+}
+
+/** What happened after one heat alert, or on a day with a cut that had none. */
+export function heatOutcomeText(r: Pick<HeatCallRow, 'status' | 'alert' | 'cut'>): string {
+  if (r.status === 'pending') return 'waiting for the day'
+  if (r.status === 'no_observation') return 'never observed'
+  if (r.alert) return r.cut ? 'cut, as called' : 'no cut, false alarm'
+  return r.cut ? 'cut, missed' : 'no cut'
+}
+
+/** "12 of 40" while a live score has few events behind it, then "30% (12 of 40)". */
+export function shareText(k: number, n: number, asRate = true): string {
+  if (n === 0) return '-'
+  return asRate ? `${Math.round((k / n) * 100)}% (${k} of ${n})` : `${k} of ${n}`
+}
+
+/** A live heat score is read as a rate once enough plant-days had an alert or a cut. */
+export function heatScoreReady(s: HeatCallSummary, minEvents: number): boolean {
+  return s.n_alert + s.n_cut - s.n_hit >= minEvents
+}
+
+/** Two sentences: what the alert caught in the backtest, and whether it beats the no-weather rule. */
+export function heatReferenceText(backtest: HeatCallBacktestRow[]): string {
+  const b = backtest.find((x) => x.scope === 'all')
+  if (!b || b.precision === null || b.recall === null || b.diff_lo === null || b.diff_hi === null) return ''
+  const pct = (x: number | null) => (x === null ? 'none' : `${Math.round(x * 100)}%`)
+  const verdict =
+    b.diff_lo > 0
+      ? 'the alert does better overall'
+      : b.diff_hi < 0
+        ? 'that rule does better overall'
+        : 'the two are too close to separate'
+  return (
+    `In the backtest ${pct(b.precision)} of alerts were followed by a cut, and ${pct(b.recall)} of cuts had an alert. ` +
+    `For the rule without weather it was ${pct(b.ref_precision)} and ${pct(b.ref_recall)}: ${verdict}.`
+  )
+}
+
+const PLANT_NAMES: Record<string, string> = { SAINT_ALBAN: 'Saint-Alban', CRUAS: 'Cruas-Meysse' }
+
+/** Plant code to the name used on /generation. */
+export function plantName(code: string): string {
+  return PLANT_NAMES[code] ?? code.charAt(0) + code.slice(1).toLowerCase()
 }

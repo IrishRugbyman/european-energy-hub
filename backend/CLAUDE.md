@@ -252,6 +252,12 @@ noise first.
   forecast of D is stored at 18:30 Berlin. It re-reads `market_data` rather than `imbalance_daily` /
   `generation_forecast_daily`, which stop at the last reBAP day and accept half-published days. Never feed it a fresher
   input than `REBAP_LAG` / `NRV_LAG` allow. Replay: `scripts/replay_imbalance_calls.py` (seconds).
+- `analytics/heat_calls.py` (Phase 91, last call) is the third in that pass: the `/generation` heat level of tomorrow per plant, May
+  to September only, so it issues nothing in winter. It takes `nuclear_heat_risk_trend` from the same refresh (no second
+  Open-Meteo call) and settles on `entsoe_outage_revision` / `recorder_polls`, written by `market-data-outages.timer`: a day without
+  a poll after noon is `no_observation`, never "no cut". Changing `RIVER_THRESHOLDS`, the offsets or the plant list in
+  `heat_risk.py` changes the claim: bump `MODEL_VERSION` and write a new PREREG. Replay: `scripts/fetch_heat_replay.py` (market-data's
+  venv, about 30 min, cached in `data/heat_replay/`) then `scripts/replay_heat_calls.py` (seconds).
 - EUA everywhere in this app is `load_eua_calibrated_daily` (the CO2.L ETC rescaled to the
   EEX auction level), via `load_spread_inputs(..., eua_calibrated=True)` and `_build_prices`.
   The raw `load_eua_daily` is the ETC and sits 3-5 EUR below the allowance by 2026.

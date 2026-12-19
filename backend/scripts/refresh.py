@@ -45,6 +45,7 @@ from analytics.frozen import freeze_snapshot
 from analytics.gas import build_facilities_table, build_storage_tables
 from analytics.gas_flows import build_gas_flows_tables
 from analytics.generation import build_generation_tables, compute_forecast_accuracy
+from analytics.heat_calls import finish_snapshot as finish_heat_calls
 from analytics.heat_risk import build_heat_risk_tables
 from analytics.hedge import build_hedge_tables
 from analytics.hub_calls import finish_snapshot
@@ -389,6 +390,9 @@ def rebuild(skip_ingest: bool = False) -> None:
     try:
         hub_calls_error = finish_snapshot(ENERGY_DB_TMP, power_tables["power_daily"])
         imbalance_calls_error = finish_imbalance_calls(ENERGY_DB_TMP)
+        heat_calls_error = finish_heat_calls(
+            ENERGY_DB_TMP, heat_risk_tables["nuclear_heat_risk_trend"]
+        )
     except Exception:
         ENERGY_DB_TMP.unlink(missing_ok=True)
         raise
@@ -396,6 +400,8 @@ def rebuild(skip_ingest: bool = False) -> None:
         logger.warning(f"hub calls tables empty after failure: {hub_calls_error}")
     if imbalance_calls_error:
         logger.warning(f"imbalance calls tables empty after failure: {imbalance_calls_error}")
+    if heat_calls_error:
+        logger.warning(f"heat calls tables empty after failure: {heat_calls_error}")
 
     # Atomic swap: replace the live DB with the freshly built temp file.
     # On Linux this is a single rename(2) syscall - fully atomic.

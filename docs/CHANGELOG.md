@@ -1,5 +1,23 @@
 # Energy Hub Changelog
 
+## 2026-12-19 - Phase 91, last call: the nuclear heat alert goes on the ledger
+
+- From May to September the first refresh of the day logs, for each of the nine plants of the `/generation` heat panel, whether
+  tomorrow's level is above normal (`analytics/heat_calls.py`). It settles the next day on EDF's own outage notices, read
+  from market-data's outage recorder: a cut is a notice whose reason names the environment. Third section of the "Hub calls" tab,
+  endpoint `/api/track-record/heat-calls`. Claim and verdict rule: `docs/PREREG-hub-calls-heat.md`. First calls: 1 May 2027.
+- The level had only been calibrated on river temperature, never compared with actual cuts. ENTSO-E still serves the notices of
+  past summers with their reason, so 2021 to 2026 could be replayed on the forecast made the day before.
+- **Finding: most alerts are false.** 7803 plant-days, 337 with a cut: 11% of alerts were followed by a cut, 79% of cuts had an
+  alert. The rule "the plant was cut two days earlier" gets 75% and 74%. CSI 0.11 against 0.59, difference -0.49
+  [-0.57, -0.39]. Even `critical` was followed by a cut on 18% of days only.
+- Cruas, Dampierre, Belleville and Chinon had 999 alerts and no cut in six summers. Chooz (90 cut days), Blayais (33),
+  Gravelines (15) and Nogent (10) are not on the panel.
+- Read after the fact: the alert did precede 73 of the 89 cuts that came without one two days earlier, at 2219 alerts.
+- The 337 were recounted with separate code, same days. 233 are from 2026, the hottest of the six summers at these plants.
+- The replay inputs are downloaded by `scripts/fetch_heat_replay.py` (about 30 minutes) and kept out of `market_data`: the
+  recorder's table must hold only what was seen live.
+
 ## 2026-12-19 - Phase 91: p2_d1 checked and dropped, a price rule beats it
 
 - Question: can the `p2-imbalance` p2_d1 model (is the hour's reBAP above its trailing 168 h median) go on the ledger?
