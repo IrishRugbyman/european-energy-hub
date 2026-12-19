@@ -402,16 +402,23 @@ No new pages until Phases 91-93 land. Freight runs the same arc (freight ROADMAP
 ### Phase 91 - The hub's own calls on the forecast ledger
 
 The ledger exists (`forecast_ledger` in `market_data`, insert-only under a trigger, written by the
-forecast desk) and `/track-record` shows the desk's price forecasts. What is left is the hub's
-own directional calls, which are still unscored.
+forecast desk) and `/track-record` shows the desk's price forecasts. Call 1 of 4, the `/spreads`
+fair-value reading, is live since 2026-12-19 (tab "Hub calls", `docs/PREREG-hub-calls.md`). What is
+left is the other three directional calls, which are still unscored. Each gets a note in the PREREG
+file (claim, `T`, scoring, the backtest it is held to) before its first row is logged.
 
-- [ ] Writers in the refresh job, issued strictly before the target is observable: `/spreads`
-      posture per zone, `/imbalance` next-day direction, the `p2-imbalance` p2_d1 model
+- [ ] Writers in `analytics/hub_calls.py`'s refresh pass (`finish_snapshot`), issued strictly before
+      the target is observable: `/imbalance` next-day direction, the `p2-imbalance` p2_d1 model
       (AUC 0.647 vs 0.591 calendar), nuclear heat-risk alert level.
-- [ ] Scoring for direction calls: hit rate, Brier/log-loss for probabilities, P&L net of costs
-      where the call is a trade, respecting the reBAP lag; a DST fall-back day in the tests.
-- [ ] A `/track-record` tab for these calls: live score beside the backtest number it was
-      promised, start date stated, no backfilled history.
+- [ ] Probability calls: Brier and log-loss next to the hit rate (the reading call has no
+      probability). The reBAP lag (17 days quality-assured, NRV 3 days) fixes what can be
+      scored when; a DST fall-back day in the tests, as for call 1.
+- [ ] Their rows on the "Hub calls" tab beside the backtest number each was promised.
+- [ ] Reading call: verdict at 60 target days, by the rule in the PREREG file (about mid-March 2027). In the
+      replay a rule with no model beats the reading in four zones of five: decide before then whether
+      `/spreads` should keep showing it as a signal.
+- [ ] Wind and solar forecasts of NL, BE, IT-NORD and FR reach `generation_forecast_daily` one to three days
+      after DE-LU's, so their readings are older: check the per-zone ingest.
 
 ### Phase 92 - Daily brief: the page a trader would open first
 

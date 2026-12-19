@@ -1,5 +1,21 @@
 # Energy Hub Changelog
 
+## 2026-12-19 - Phase 91, call 1 of 4: the fair-value reading goes on the ledger
+
+- Each refresh logs the `/spreads` reading of the five zones to `forecast_ledger` as a call (RICH: the price
+  falls, CHEAP: it rises), settles the calls whose target day is priced, and builds the `hub_calls_*` tables
+  (`analytics/hub_calls.py`, third pass of `refresh.py`). New tab "Hub calls" on `/track-record`, endpoint
+  `/api/track-record/hub-calls`. Claim, scoring and verdict rule: `docs/PREREG-hub-calls.md`.
+- The target is the first delivery day still unpublished at issue, D+2 at both refreshes. The next day, which
+  the proxy backtests on `/spreads` score, is already public by then.
+- **Finding: the reading does not beat a rule with no model.** On history, by the live rule (309 calls in DE-LU,
+  280 to 344 elsewhere), it hits 50% in DE-LU, 61% FR, 58% NL, 65% IT-NORD, 63% BE. "Price above its own
+  30-weekday mean falls" hits 68%, 66%, 67%, 61%, 65% on the same calls. That reference is logged with every
+  call, so the live record shows both.
+- Mistake on the way: the first version also called weekends, which clear far lower whatever the reading says,
+  and its replay left them out (53% to 67%, superseded). It logged five rows for Sunday 2026-12-20. The ledger
+  cannot drop them; they are listed as not counted. The weekday rule was set before that day's auction.
+
 ## 2026-12-17 - Phase 90: pages warn on the age of the data, not of the refresh
 
 - The stale warning looked at when the refresh last ran. On 2026-12-17 that was five hours earlier, while the

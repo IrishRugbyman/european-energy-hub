@@ -17,6 +17,7 @@ from typing import Any
 
 import pandas as pd
 from analytics.freshness import assess
+from analytics.hub_calls import MIN_SCORED as HC_MIN_SCORED
 from analytics.track_record import BASELINE as TR_BASELINE
 from analytics.track_record import EXPLAIN_UNIT as TR_EXPLAIN_UNIT
 from analytics.track_record import MIN_PAIRED_DAYS as TR_MIN_PAIRED_DAYS
@@ -150,6 +151,10 @@ from .schemas import (
     HoldingPeriodResponse,
     HoldingPeriodRow,
     HourlyProfilePoint,
+    HubCallBacktestRow,
+    HubCallRow,
+    HubCallsResponse,
+    HubCallSummaryRow,
     HydroBalanceCountry,
     HydroBalancePoint,
     HydroBalanceResponse,
@@ -2397,6 +2402,89 @@ def track_record_gas_storage():
             for r in scores.itertuples(index=False)
         ],
         backtest_run_id=run_id,
+    )
+
+
+HUB_CALLS_RECENT = 60
+
+
+@app.get("/api/track-record/hub-calls", response_model=HubCallsResponse)
+def track_record_hub_calls():
+    """The hub's own calls (the /spreads fair-value reading) as logged on the forecast ledger.
+
+    Empty-but-valid before the first call; ``build_error`` says when the build failed instead.
+    """
+    summary = db.query("SELECT * FROM hub_calls_summary ORDER BY zone = 'ALL' DESC, zone, strength")
+    backtest = db.query("SELECT * FROM hub_calls_backtest ORDER BY zone, min_lag")
+    recent = db.query(
+        "SELECT * FROM hub_calls_ledger ORDER BY target_date DESC, zone LIMIT ?", [HUB_CALLS_RECENT]
+    )
+    first_issue = db.scalar("SELECT min(issued_at) FROM hub_calls_ledger")
+    return HubCallsResponse(
+        built_at=_meta_val("refreshed_at_hub_calls"),
+        build_error=_meta_val("hub_calls_build_error") or None,
+        min_scored=HC_MIN_SCORED,
+        first_issue=None if first_issue is None else str(first_issue),
+        summary=[
+            HubCallSummaryRow(
+                zone=str(r.zone),
+                strength=str(r.strength),
+                n_calls=int(r.n_calls),
+                n_scored=int(r.n_scored),
+                n_pending=int(r.n_pending),
+                n_expired=int(r.n_expired),
+                **{
+                    k: _float(getattr(r, k))
+                    for k in (
+                        "hit_rate",
+                        "hit_lo",
+                        "hit_hi",
+                        "expected_hit",
+                        "naive_hit",
+                        "mean_edge",
+                        "median_edge",
+                        "mean_lag",
+                    )
+                },
+            )
+            for r in summary.itertuples(index=False)
+        ],
+        backtest=[
+            HubCallBacktestRow(
+                zone=str(r.zone),
+                min_lag=int(r.min_lag),
+                mean_lag=float(r.mean_lag),
+                n_calls=int(r.n_calls),
+                hit_rate=float(r.hit_rate),
+                expected_hit=float(r.expected_hit),
+                naive_hit=float(r.naive_hit),
+                mean_edge=float(r.mean_edge),
+                median_edge=float(r.median_edge),
+                first_day=str(pd.Timestamp(r.first_day).date()),
+                last_day=str(pd.Timestamp(r.last_day).date()),
+            )
+            for r in backtest.itertuples(index=False)
+        ],
+        backtest_run_id=None if backtest.empty else str(backtest["run_id"].iloc[0]),
+        recent=[
+            HubCallRow(
+                zone=str(r.zone),
+                issued_at=str(r.issued_at),
+                ref_date=str(pd.Timestamp(r.ref_date).date()),
+                target_date=str(pd.Timestamp(r.target_date).date()),
+                lag_days=int(r.lag_days),
+                reading=str(r.reading),
+                direction=str(r.direction),
+                zscore=float(r.zscore),
+                ref_price=float(r.ref_price),
+                status=str(r.status),
+                target_price=_float(r.target_price),
+                change=_float(r.change),
+                hit=None if pd.isna(r.hit) else bool(r.hit),
+                counted=bool(r.counted),
+            )
+            for r in recent.itertuples(index=False)
+        ],
     )
 
 

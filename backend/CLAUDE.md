@@ -233,6 +233,20 @@ noise first.
   the page) so it cannot take the refresh down. `models` are the constant `MODELS`; `/days` 404s on
   any other name. Tests: `tests/test_track_record.py`, fixtures in `tests/track_record_fixture.py`
   (known offsets so bias and MAE are checked by hand; `empty_client` is the live state today).
+- `analytics/hub_calls.py` (Phase 91, the hub's own calls on the forecast ledger) is the **third pass**
+  of the refresh: `finish_snapshot(ENERGY_DB_TMP, power_daily)` runs after `freeze_snapshot` and before
+  the swap. It issues the `/spreads` fair-value readings from `frozen_signal_posture` (project `energy`,
+  model `fair_value_reading`, target `da_base_direction`, one row per zone and target day `T`, the first
+  delivery day whose auction result is unpublished at issue, weekdays only: `first_unobserved_day`,
+  `is_counted`; each call carries the model-free reference `naive_directions`), settles the calls
+  whose `T` is in `power_daily`, and writes `hub_calls_ledger/summary/backtest`. This is the one
+  refresh step that WRITES to PostgreSQL (the ledger, insert-only; an issued call can never be edited
+  or removed), so a manual `refresh.py` run logs real calls. Errors are caught inside (empty tables,
+  `meta.hub_calls_build_error`). `results/hub_calls_backtest.csv` is the committed replay from
+  `scripts/replay_hub_calls.py` (run by hand after a change to the reading rule; ~2 min, refits every
+  past day). The claim, scoring and what the live record is held to: `docs/PREREG-hub-calls.md`.
+  Tests: `tests/test_hub_calls.py` (the ledger is faked there; the real path was exercised against a
+  scratch database holding only `forecast_ledger`, `DATABASE_URL=postgresql:///<scratch>`).
 - EUA everywhere in this app is `load_eua_calibrated_daily` (the CO2.L ETC rescaled to the
   EEX auction level), via `load_spread_inputs(..., eua_calibrated=True)` and `_build_prices`.
   The raw `load_eua_daily` is the ETC and sits 3-5 EUR below the allowance by 2026.

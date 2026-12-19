@@ -1687,7 +1687,67 @@ export interface GasRecordResponse {
   backtest_run_id: string | null
 }
 
+export interface HubCallRow {
+  zone: string
+  issued_at: string
+  ref_date: string
+  target_date: string
+  lag_days: number
+  reading: string
+  direction: 'down' | 'up' | 'none'
+  zscore: number
+  ref_price: number
+  status: 'pending' | 'observed' | 'no_observation'
+  target_price: number | null
+  change: number | null
+  hit: boolean | null
+  counted: boolean
+}
+
+export interface HubCallSummaryRow {
+  zone: string
+  strength: 'all' | 'MILD' | 'STRONG'
+  n_calls: number
+  n_scored: number
+  n_pending: number
+  n_expired: number
+  hit_rate: number | null
+  hit_lo: number | null
+  hit_hi: number | null
+  expected_hit: number | null
+  naive_hit: number | null
+  mean_edge: number | null
+  median_edge: number | null
+  mean_lag: number | null
+}
+
+export interface HubCallBacktestRow {
+  zone: string
+  min_lag: number
+  mean_lag: number
+  n_calls: number
+  hit_rate: number
+  expected_hit: number
+  naive_hit: number
+  mean_edge: number
+  median_edge: number
+  first_day: string
+  last_day: string
+}
+
+export interface HubCallsResponse {
+  built_at: string | null
+  build_error: string | null
+  min_scored: number
+  first_issue: string | null
+  summary: HubCallSummaryRow[]
+  backtest: HubCallBacktestRow[]
+  backtest_run_id: string | null
+  recent: HubCallRow[]
+}
+
 export const api = {
+  trackRecordHubCalls: () => get<HubCallsResponse>('/track-record/hub-calls'),
   trackRecordGas: () => get<GasRecordResponse>('/track-record/gas-storage'),
   trackRecordExplain: (model: string | null, day: string | null) => {
     const q = [model && `model=${encodeURIComponent(model)}`, day && `day=${encodeURIComponent(day)}`].filter(Boolean)

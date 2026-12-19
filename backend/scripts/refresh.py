@@ -47,6 +47,7 @@ from analytics.gas_flows import build_gas_flows_tables
 from analytics.generation import build_generation_tables, compute_forecast_accuracy
 from analytics.heat_risk import build_heat_risk_tables
 from analytics.hedge import build_hedge_tables
+from analytics.hub_calls import finish_snapshot
 from analytics.hydro import build_hydro_tables
 from analytics.hydro_balance import build_hydro_price_balance
 from analytics.imbalance import build_imbalance_tables
@@ -379,6 +380,18 @@ def rebuild(skip_ingest: bool = False) -> None:
         raise
     if frozen_error:
         logger.warning(f"frozen tables empty after build failure: {frozen_error}")
+
+    # Third pass (Phase 91): the hub's own calls. Issue today's readings to the forecast ledger
+    # (before the swap, so a call is never logged after the page that shows it), settle the ones
+    # whose target day is now in power_daily, and write the hub_calls_* tables. Its errors are
+    # caught inside (empty tables, meta.hub_calls_build_error); only an unusable file raises.
+    try:
+        hub_calls_error = finish_snapshot(ENERGY_DB_TMP, power_tables["power_daily"])
+    except Exception:
+        ENERGY_DB_TMP.unlink(missing_ok=True)
+        raise
+    if hub_calls_error:
+        logger.warning(f"hub calls tables empty after failure: {hub_calls_error}")
 
     # Atomic swap: replace the live DB with the freshly built temp file.
     # On Linux this is a single rename(2) syscall - fully atomic.

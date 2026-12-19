@@ -2709,6 +2709,68 @@ class GasRecordResponse(BaseModel):
     backtest_run_id: str | None
 
 
+# --- Phase 91: the hub's own calls (/spreads fair-value reading) on the forecast ledger ---
+
+
+class HubCallRow(BaseModel):
+    zone: str
+    issued_at: str
+    ref_date: str  # the day the reading is about
+    target_date: str  # the first delivery day still unpublished when the call was issued
+    lag_days: int
+    reading: str
+    direction: str  # down (RICH) | up (CHEAP) | none (FAIR)
+    zscore: float
+    ref_price: float
+    status: str  # pending | observed | no_observation
+    target_price: float | None
+    change: float | None
+    hit: bool | None
+    counted: bool  # False: weekend target logged before the weekday rule, in no rate
+
+
+class HubCallSummaryRow(BaseModel):
+    zone: str  # a fundamental zone or ALL
+    strength: str  # all | MILD | STRONG
+    n_calls: int
+    n_scored: int
+    n_pending: int
+    n_expired: int
+    hit_rate: float | None
+    hit_lo: float | None
+    hit_hi: float | None
+    expected_hit: float | None  # what a call with no skill would hit, from the pool's own drift
+    naive_hit: float | None  # the model-free reference on the same calls
+    mean_edge: float | None  # EUR/MWh moved in the called direction
+    median_edge: float | None
+    mean_lag: float | None
+
+
+class HubCallBacktestRow(BaseModel):
+    zone: str
+    min_lag: int  # how late the reading is available, days
+    mean_lag: float  # target day minus reading day, weekends included
+    n_calls: int
+    hit_rate: float
+    expected_hit: float
+    naive_hit: float  # same calls, price against its own recent mean, no model
+    mean_edge: float
+    median_edge: float
+    first_day: str
+    last_day: str
+
+
+class HubCallsResponse(BaseModel):
+    built_at: str | None
+    build_error: str | None
+    min_scored: int  # calls scored before a hit rate is read as more than a count
+    first_issue: str | None
+    summary: list[HubCallSummaryRow]
+    backtest: list[HubCallBacktestRow]
+    backtest_run_id: str | None
+    recent: list[HubCallRow]  # newest target days first, FAIR readings included
+
+
 class TrackRecordImportanceRow(BaseModel):
     family: str
     mean_abs_eur: float

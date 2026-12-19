@@ -38,13 +38,15 @@ import {
 } from '@/lib/trackRecord'
 import { cn, fmt, fmtPct } from '@/lib/utils'
 import { GasStorageRecord } from '@/components/track/GasStorageRecord'
+import { HubCallsRecord } from '@/components/track/HubCallsRecord'
 import { WhyThisForecast } from '@/components/track/WhyThisForecast'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 export const Route = createFileRoute('/track-record')({
-  // ?desk=gas opens the US gas storage record; anything else is the power price one
-  validateSearch: (search: Record<string, unknown>): { desk?: 'gas' } =>
-    search.desk === 'gas' ? { desk: 'gas' } : {},
+  // ?desk=gas opens the US gas storage record, ?desk=calls the hub's own calls; anything else
+  // is the power price one
+  validateSearch: (search: Record<string, unknown>): { desk?: 'gas' | 'calls' } =>
+    search.desk === 'gas' || search.desk === 'calls' ? { desk: search.desk } : {},
   component: TrackRecordPage,
 })
 
@@ -60,12 +62,18 @@ function TrackRecordPage() {
         <h1 className="text-xl font-semibold">Forecast desk · track record</h1>
         <Tabs
           value={desk ?? 'power'}
-          onValueChange={(v) => navigate({ search: v === 'gas' ? { desk: 'gas' } : {}, replace: true })}
+          onValueChange={(v) =>
+            navigate({ search: v === 'gas' || v === 'calls' ? { desk: v } : {}, replace: true })
+          }
         >
-          <TabsList>
+          <TabsList className="h-auto max-w-full flex-wrap justify-start">
             <TabsTrigger value="power">German power price</TabsTrigger>
             <TabsTrigger value="gas">US gas storage</TabsTrigger>
+            <TabsTrigger value="calls">Hub calls</TabsTrigger>
           </TabsList>
+          <TabsContent value="calls" className="mt-4">
+            <HubCallsRecord />
+          </TabsContent>
           <TabsContent value="power" className="mt-4">
             <PowerPriceRecord />
           </TabsContent>
