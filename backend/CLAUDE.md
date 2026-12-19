@@ -247,6 +247,11 @@ noise first.
   past day). The claim, scoring and what the live record is held to: `docs/PREREG-hub-calls.md`.
   Tests: `tests/test_hub_calls.py` (the ledger is faked there; the real path was exercised against a
   scratch database holding only `forecast_ledger`, `DATABASE_URL=postgresql:///<scratch>`).
+- `analytics/imbalance_calls.py` (Phase 91, call 2) follows it in the same pass, with its own tables, `meta` error key and
+  ledger target (`rebap_excess_sign`). One row per Berlin day, for tomorrow, so only the 20:15 UTC refresh issues: the wind
+  forecast of D is stored at 18:30 Berlin. It re-reads `market_data` rather than `imbalance_daily` /
+  `generation_forecast_daily`, which stop at the last reBAP day and accept half-published days. Never feed it a fresher
+  input than `REBAP_LAG` / `NRV_LAG` allow. Replay: `scripts/replay_imbalance_calls.py` (seconds).
 - EUA everywhere in this app is `load_eua_calibrated_daily` (the CO2.L ETC rescaled to the
   EEX auction level), via `load_spread_inputs(..., eua_calibrated=True)` and `_build_prices`.
   The raw `load_eua_daily` is the ETC and sits 3-5 EUR below the allowance by 2026.

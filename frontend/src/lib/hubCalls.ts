@@ -1,5 +1,11 @@
 /** Display logic of the hub-calls tab on /track-record (no React, no recharts: unit-tested). */
-import type { HubCallBacktestRow, HubCallRow, HubCallSummaryRow } from '@/lib/api'
+import type {
+  HubCallBacktestRow,
+  HubCallRow,
+  HubCallSummaryRow,
+  ImbalanceCallBacktestRow,
+  ImbalanceCallRow,
+} from '@/lib/api'
 
 /** The call a reading makes, in words. FAIR makes none. */
 export function callText(direction: HubCallRow['direction']): string {
@@ -18,7 +24,10 @@ export function outcomeText(r: HubCallRow): string {
 }
 
 /** A hit rate is a count until enough calls are scored; then rate and the interval it sits in. */
-export function hitText(s: HubCallSummaryRow, minScored: number): string {
+export function hitText(
+  s: Pick<HubCallSummaryRow, 'n_scored' | 'hit_rate' | 'hit_lo' | 'hit_hi'>,
+  minScored: number,
+): string {
   if (s.n_scored === 0 || s.hit_rate === null) return '-'
   const pct = (x: number) => `${Math.round(x * 100)}%`
   if (s.n_scored < minScored) return `${Math.round(s.hit_rate * s.n_scored)} of ${s.n_scored}`
@@ -57,4 +66,25 @@ export function referenceText(summary: HubCallSummaryRow[], backtest: HubCallBac
 /** Zones in summary order, the pooled row excluded. */
 export function zoneList(summary: HubCallSummaryRow[]): string[] {
   return [...new Set(summary.map((s) => s.zone))].filter((z) => z !== 'ALL')
+}
+
+/** What the table shows for one imbalance call. */
+export function imbalanceOutcomeText(r: Pick<ImbalanceCallRow, 'status' | 'hit'>): string {
+  if (r.status === 'pending') return 'waiting for the price'
+  if (r.status === 'no_observation') return 'never published'
+  return r.hit ? 'hit' : 'miss'
+}
+
+/** One sentence: model against weekday over the whole backtest, and whether the gap is clear. */
+export function imbalanceReferenceText(backtest: ImbalanceCallBacktestRow[]): string {
+  const b = backtest.find((x) => x.period === 'all')
+  if (!b || b.hit_rate === null || b.weekday_hit === null) return ''
+  const pct = (x: number) => `${Math.round(x * 100)}%`
+  const verdict =
+    b.diff_lo > 0
+      ? 'the model adds to it'
+      : b.diff_hi < 0
+        ? 'the model does worse'
+        : 'the model shows no gain over it'
+  return `In the backtest the weekday was right ${pct(b.weekday_hit)} of the time and the model ${pct(b.hit_rate)}: ${verdict}.`
 }

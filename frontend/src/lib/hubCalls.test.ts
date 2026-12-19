@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import type { HubCallBacktestRow, HubCallRow, HubCallSummaryRow } from '@/lib/api'
-import { backtestAtLiveLag, callText, hitText, outcomeText, referenceText, zoneList } from '@/lib/hubCalls'
+import type { HubCallBacktestRow, HubCallRow, HubCallSummaryRow, ImbalanceCallBacktestRow } from '@/lib/api'
+import {
+  backtestAtLiveLag,
+  callText,
+  hitText,
+  imbalanceOutcomeText,
+  imbalanceReferenceText,
+  outcomeText,
+  referenceText,
+  zoneList,
+} from '@/lib/hubCalls'
 
 const summary = (over: Partial<HubCallSummaryRow>): HubCallSummaryRow => ({
   zone: 'DE-LU',
@@ -104,5 +113,32 @@ describe('zoneList', () => {
   it('drops the pooled row and repeats nothing', () => {
     const s = [summary({ zone: 'ALL' }), summary({ zone: 'DE-LU' }), summary({ zone: 'DE-LU', strength: 'MILD' }), summary({ zone: 'FR' })]
     expect(zoneList(s)).toEqual(['DE-LU', 'FR'])
+  })
+})
+
+describe('imbalance calls', () => {
+  const row = (o: Partial<ImbalanceCallBacktestRow>): ImbalanceCallBacktestRow => ({
+    period: 'all', n_calls: 1602, hit_rate: 0.596, weekday_hit: 0.627, diff_lo: -0.068, diff_hi: 0.006,
+    brier: 0.237, brier_weekday: 0.232, first_day: '2022-07-07', last_day: '2026-11-30', ...o,
+  })
+
+  it('names the gap only when the interval excludes zero', () => {
+    expect(imbalanceReferenceText([row({})])).toBe(
+      'In the backtest the weekday was right 63% of the time and the model 60%: the model shows no gain over it.',
+    )
+    expect(imbalanceReferenceText([row({ diff_lo: -0.1, diff_hi: -0.01 })])).toContain('does worse')
+    expect(imbalanceReferenceText([row({ diff_lo: 0.01, diff_hi: 0.1 })])).toContain('adds to it')
+  })
+
+  it('reads the whole backtest, never a single year, and is silent without one', () => {
+    expect(imbalanceReferenceText([row({ period: '2022' })])).toBe('')
+    expect(imbalanceReferenceText([])).toBe('')
+  })
+
+  it('words every state of a call', () => {
+    expect(imbalanceOutcomeText({ status: 'pending', hit: null })).toBe('waiting for the price')
+    expect(imbalanceOutcomeText({ status: 'no_observation', hit: null })).toBe('never published')
+    expect(imbalanceOutcomeText({ status: 'observed', hit: true })).toBe('hit')
+    expect(imbalanceOutcomeText({ status: 'observed', hit: false })).toBe('miss')
   })
 })

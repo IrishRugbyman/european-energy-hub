@@ -545,8 +545,13 @@ def load_backtest(path: Path = BACKTEST_CSV) -> pd.DataFrame:
     return df
 
 
-def _write_tables(conn: duckdb.DuckDBPyConnection, tables: dict[str, pd.DataFrame]) -> None:
-    for name, cols in TABLE_SCHEMAS.items():
+def write_tables(
+    conn: duckdb.DuckDBPyConnection,
+    tables: dict[str, pd.DataFrame],
+    schemas: dict[str, str] = TABLE_SCHEMAS,
+) -> None:
+    """Create every table of ``schemas`` and fill those that have rows in ``tables``."""
+    for name, cols in schemas.items():
         conn.execute(f"CREATE OR REPLACE TABLE {name} ({cols})")
         df = tables.get(name)
         if df is not None and not df.empty:
@@ -591,7 +596,7 @@ def finish_snapshot(
             logger.warning(f"hub_calls failed, tables left empty: {error}")
         conn.execute("BEGIN TRANSACTION")
         try:
-            _write_tables(conn, tables)
+            write_tables(conn, tables)
             conn.execute("CREATE TABLE IF NOT EXISTS meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
             stamp = (now or datetime.now(UTC)).isoformat()
             for key, value in (("hub_calls_build_error", error), ("refreshed_at_hub_calls", stamp)):

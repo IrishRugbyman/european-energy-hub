@@ -1,5 +1,19 @@
 # Energy Hub Changelog
 
+## 2026-12-19 - Phase 91, call 2 of 4: the next-day imbalance direction goes on the ledger
+
+- The evening refresh logs whether the reBAP of tomorrow will average above or below its last five days, with a probability
+  (`analytics/imbalance_calls.py`), settles it once published, and builds the `imbalance_calls_*` tables. Second section
+  of the "Hub calls" tab, endpoint `/api/track-record/imbalance-calls`. Claim and verdict rule:
+  `docs/PREREG-hub-calls-imbalance.md`.
+- The `/imbalance` signal could not be logged as it is: it reads the reBAP and the NRV-Saldo of D-1, and a day of reBAP is
+  published 11 to 20 days later. The call uses the same model with the reBAP of D-21 and the NRV of D-2.
+- **Finding: the model does not beat the weekday.** 1602 days from 2022-07 to 2026-11: 59.6% against 62.7% for the weekday
+  alone, difference -3.1 points [-6.8, +0.6], Brier 0.237 against 0.232. The page shows 65.6% against 64.0% on inputs that were not
+  published. The forecast desk had found the same with a 09:30 issue and shelved the target.
+- The model equals `imbalance.models.tc_ols` to the last digit at lag 1 (459 days). A test caught a call settling while one of
+  the five earlier days was still unpublished; fixed before any row was logged.
+
 ## 2026-12-19 - Phase 91, call 1 of 4: the fair-value reading goes on the ledger
 
 - Each refresh logs the `/spreads` reading of the five zones to `forecast_ledger` as a call (RICH: the price

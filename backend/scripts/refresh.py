@@ -51,6 +51,7 @@ from analytics.hub_calls import finish_snapshot
 from analytics.hydro import build_hydro_tables
 from analytics.hydro_balance import build_hydro_price_balance
 from analytics.imbalance import build_imbalance_tables
+from analytics.imbalance_calls import finish_snapshot as finish_imbalance_calls
 from analytics.island import build_island_tables
 from analytics.lng import build_lng_tables
 from analytics.power import build_power_correlations, build_power_tables
@@ -387,11 +388,14 @@ def rebuild(skip_ingest: bool = False) -> None:
     # caught inside (empty tables, meta.hub_calls_build_error); only an unusable file raises.
     try:
         hub_calls_error = finish_snapshot(ENERGY_DB_TMP, power_tables["power_daily"])
+        imbalance_calls_error = finish_imbalance_calls(ENERGY_DB_TMP)
     except Exception:
         ENERGY_DB_TMP.unlink(missing_ok=True)
         raise
     if hub_calls_error:
         logger.warning(f"hub calls tables empty after failure: {hub_calls_error}")
+    if imbalance_calls_error:
+        logger.warning(f"imbalance calls tables empty after failure: {imbalance_calls_error}")
 
     # Atomic swap: replace the live DB with the freshly built temp file.
     # On Linux this is a single rename(2) syscall - fully atomic.

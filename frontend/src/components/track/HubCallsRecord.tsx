@@ -17,6 +17,7 @@ export function HubCallsRecord() {
   return (
     <div className="space-y-4">
       <div className="space-y-1">
+        <h2 className="text-lg font-semibold">Day-ahead price, fair-value reading</h2>
         <p className="text-sm text-muted-foreground max-w-3xl">
           The <span className="font-medium">/spreads</span> page reads each zone as RICH (the day-ahead price is above its
           fair-value model) or CHEAP (below it). Read as a call, RICH says the price comes back down and CHEAP that it comes

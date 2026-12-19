@@ -2760,6 +2760,53 @@ class HubCallBacktestRow(BaseModel):
     last_day: str
 
 
+class ImbalanceCallScores(BaseModel):
+    hit_rate: float | None
+    weekday_hit: float | None  # the calendar reference on the same days
+    brier: float | None
+    brier_weekday: float | None
+
+
+class ImbalanceCallSummary(ImbalanceCallScores):
+    n_calls: int
+    n_scored: int
+    n_pending: int
+    n_expired: int
+    hit_lo: float | None
+    hit_hi: float | None
+
+
+class ImbalanceCallBacktestRow(ImbalanceCallScores):
+    period: str  # all | a calendar year
+    n_calls: int
+    diff_lo: float  # 95% interval of hit_rate - weekday_hit
+    diff_hi: float
+    first_day: str
+    last_day: str
+
+
+class ImbalanceCallRow(BaseModel):
+    target_date: str
+    issued_at: str
+    direction: str  # above | below the mean of the five days before
+    p_above: float
+    p_weekday: float
+    status: str  # pending | observed | no_observation
+    excess: float | None  # EUR/MWh above that mean
+    hit: bool | None
+    weekday_hit: bool | None
+
+
+class ImbalanceCallsResponse(BaseModel):
+    built_at: str | None
+    build_error: str | None
+    min_scored: int
+    summary: ImbalanceCallSummary | None  # None before the first call
+    backtest: list[ImbalanceCallBacktestRow]
+    backtest_run_id: str | None
+    recent: list[ImbalanceCallRow]  # newest day first
+
+
 class HubCallsResponse(BaseModel):
     built_at: str | None
     build_error: str | None

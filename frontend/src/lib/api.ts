@@ -1735,6 +1735,53 @@ export interface HubCallBacktestRow {
   last_day: string
 }
 
+interface ImbalanceCallScores {
+  hit_rate: number | null
+  weekday_hit: number | null // the calendar reference on the same days
+  brier: number | null
+  brier_weekday: number | null
+}
+
+export interface ImbalanceCallSummary extends ImbalanceCallScores {
+  n_calls: number
+  n_scored: number
+  n_pending: number
+  n_expired: number
+  hit_lo: number | null
+  hit_hi: number | null
+}
+
+export interface ImbalanceCallBacktestRow extends ImbalanceCallScores {
+  period: string // all | a calendar year
+  n_calls: number
+  diff_lo: number // 95% interval of hit_rate - weekday_hit
+  diff_hi: number
+  first_day: string
+  last_day: string
+}
+
+export interface ImbalanceCallRow {
+  target_date: string
+  issued_at: string
+  direction: 'above' | 'below'
+  p_above: number
+  p_weekday: number
+  status: 'pending' | 'observed' | 'no_observation'
+  excess: number | null
+  hit: boolean | null
+  weekday_hit: boolean | null
+}
+
+export interface ImbalanceCallsResponse {
+  built_at: string | null
+  build_error: string | null
+  min_scored: number
+  summary: ImbalanceCallSummary | null
+  backtest: ImbalanceCallBacktestRow[]
+  backtest_run_id: string | null
+  recent: ImbalanceCallRow[]
+}
+
 export interface HubCallsResponse {
   built_at: string | null
   build_error: string | null
@@ -1748,6 +1795,7 @@ export interface HubCallsResponse {
 
 export const api = {
   trackRecordHubCalls: () => get<HubCallsResponse>('/track-record/hub-calls'),
+  trackRecordImbalanceCalls: () => get<ImbalanceCallsResponse>('/track-record/imbalance-calls'),
   trackRecordGas: () => get<GasRecordResponse>('/track-record/gas-storage'),
   trackRecordExplain: (model: string | null, day: string | null) => {
     const q = [model && `model=${encodeURIComponent(model)}`, day && `day=${encodeURIComponent(day)}`].filter(Boolean)

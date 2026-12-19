@@ -39,6 +39,7 @@ import {
 import { cn, fmt, fmtPct } from '@/lib/utils'
 import { GasStorageRecord } from '@/components/track/GasStorageRecord'
 import { HubCallsRecord } from '@/components/track/HubCallsRecord'
+import { ImbalanceCallsRecord } from '@/components/track/ImbalanceCallsRecord'
 import { WhyThisForecast } from '@/components/track/WhyThisForecast'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
@@ -72,7 +73,10 @@ function TrackRecordPage() {
             <TabsTrigger value="calls">Hub calls</TabsTrigger>
           </TabsList>
           <TabsContent value="calls" className="mt-4">
-            <HubCallsRecord />
+            <div className="space-y-10">
+              <HubCallsRecord />
+              <ImbalanceCallsRecord />
+            </div>
           </TabsContent>
           <TabsContent value="power" className="mt-4">
             <PowerPriceRecord />

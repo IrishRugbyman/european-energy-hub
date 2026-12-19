@@ -18,6 +18,7 @@ from typing import Any
 import pandas as pd
 from analytics.freshness import assess
 from analytics.hub_calls import MIN_SCORED as HC_MIN_SCORED
+from analytics.imbalance_calls import MIN_SCORED as IC_MIN_SCORED
 from analytics.track_record import BASELINE as TR_BASELINE
 from analytics.track_record import EXPLAIN_UNIT as TR_EXPLAIN_UNIT
 from analytics.track_record import MIN_PAIRED_DAYS as TR_MIN_PAIRED_DAYS
@@ -163,6 +164,10 @@ from .schemas import (
     HydroHistPoint,
     HydroMapResponse,
     HydroSeasonalPoint,
+    ImbalanceCallBacktestRow,
+    ImbalanceCallRow,
+    ImbalanceCallsResponse,
+    ImbalanceCallSummary,
     ImbalanceDailyPoint,
     ImbalanceHourlyPoint,
     ImbalanceLatest,
@@ -2482,6 +2487,61 @@ def track_record_hub_calls():
                 change=_float(r.change),
                 hit=None if pd.isna(r.hit) else bool(r.hit),
                 counted=bool(r.counted),
+            )
+            for r in recent.itertuples(index=False)
+        ],
+    )
+
+
+@app.get("/api/track-record/imbalance-calls", response_model=ImbalanceCallsResponse)
+def track_record_imbalance_calls():
+    """The next-day imbalance direction as logged on the forecast ledger, beside its backtest.
+
+    Empty-but-valid before the first call; ``build_error`` says when the build failed instead.
+    """
+    summary = db.query("SELECT * FROM imbalance_calls_summary")
+    backtest = db.query(
+        "SELECT * FROM imbalance_calls_backtest ORDER BY period = 'all' DESC, period"
+    )
+    recent = db.query(
+        "SELECT * FROM imbalance_calls_ledger ORDER BY target_date DESC LIMIT ?", [HUB_CALLS_RECENT]
+    )
+    scores = ("hit_rate", "weekday_hit", "brier", "brier_weekday")
+    s = None if summary.empty else summary.iloc[0]
+    return ImbalanceCallsResponse(
+        built_at=_meta_val("refreshed_at_imbalance_calls"),
+        build_error=_meta_val("imbalance_calls_build_error") or None,
+        min_scored=IC_MIN_SCORED,
+        summary=None
+        if s is None
+        else ImbalanceCallSummary(
+            **{k: int(s[k]) for k in ("n_calls", "n_scored", "n_pending", "n_expired")},
+            **{k: _float(s[k]) for k in (*scores, "hit_lo", "hit_hi")},
+        ),
+        backtest=[
+            ImbalanceCallBacktestRow(
+                period=str(r.period),
+                n_calls=int(r.n_calls),
+                diff_lo=float(r.diff_lo),
+                diff_hi=float(r.diff_hi),
+                first_day=str(pd.Timestamp(r.first_day).date()),
+                last_day=str(pd.Timestamp(r.last_day).date()),
+                **{k: _float(getattr(r, k)) for k in scores},
+            )
+            for r in backtest.itertuples(index=False)
+        ],
+        backtest_run_id=None if backtest.empty else str(backtest["run_id"].iloc[0]),
+        recent=[
+            ImbalanceCallRow(
+                target_date=str(pd.Timestamp(r.target_date).date()),
+                issued_at=str(r.issued_at),
+                direction=str(r.direction),
+                p_above=float(r.p_above),
+                p_weekday=float(r.p_weekday),
+                status=str(r.status),
+                excess=_float(r.excess),
+                hit=None if pd.isna(r.hit) else bool(r.hit),
+                weekday_hit=None if pd.isna(r.weekday_hit) else bool(r.weekday_hit),
             )
             for r in recent.itertuples(index=False)
         ],

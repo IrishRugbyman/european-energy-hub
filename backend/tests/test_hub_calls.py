@@ -518,7 +518,7 @@ def serve(tmp_path, monkeypatch, tables=None, error=""):
         conn.execute(
             "INSERT INTO meta VALUES ('refreshed_at_hub_calls', '2026-12-20T13:50:00+00:00')"
         )
-        hc._write_tables(conn, tables or hc.empty_tables())
+        hc.write_tables(conn, tables or hc.empty_tables())
     monkeypatch.setitem(os.environ, "ENERGY_DB", path)
     from app.main import app
 
