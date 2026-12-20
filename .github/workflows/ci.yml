@@ -1,8 +1,8 @@
 name: CI
 
+# No push trigger: deploy.yml calls this workflow on every push to master and waits for it.
 on:
-  push:
-    branches: [master, main]
+  workflow_call:
   pull_request:
     branches: [master, main]
 

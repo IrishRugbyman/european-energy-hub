@@ -4,8 +4,18 @@ on:
   push:
     branches: [master]
 
+# Two pushes in quick succession must not interleave the gate, the sync and the restart.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
+  # Lint, frontend tests and build, on a GitHub runner.
+  checks:
+    uses: ./.github/workflows/ci.yml
+
   deploy:
+    needs: checks
     runs-on: ubuntu-latest
     steps:
       - name: Deploy to VPS
@@ -14,15 +24,43 @@ jobs:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
+          # The default is 10m. The backend suite takes over 2m and may queue behind another
+          # `heavy` job.
+          command_timeout: 45m
           script: |
-            set -e
+            set -euo pipefail
             export PATH="$HOME/.local/bin:$PATH"
-            cd ~/quant/energy
-            git pull origin master
+            REPO="$HOME/quant/energy"
+            cd "$REPO"
+            git fetch --quiet origin master
+            REV=$(git rev-parse origin/master)
+
+            echo "=== Gate: backend suite on $REV ==="
+            # The suite cannot run on a GitHub runner: it needs the sibling market-data,
+            # quant-lib, da-fair-value and imbalance checkouts. The worktree is a sibling of
+            # this repo so that their relative paths in pyproject.toml still resolve.
+            GATE="$(dirname "$REPO")/.energy-gate"
+            drop_gate() { git -C "$REPO" worktree remove --force "$GATE" 2>/dev/null || true; }
+            drop_gate
+            trap drop_gate EXIT
+            git worktree add --quiet --detach "$GATE" "$REV"
+            # Its own venv, so new dependencies are tested before the live venv changes
+            # (and the live one has no pytest).
+            (
+              cd "$GATE/backend"
+              export UV_PROJECT_ENVIRONMENT="$HOME/.venvs/energy-gate-venv"
+              uv sync --frozen --extra dev --quiet
+              PYTHONPATH="$PWD" heavy "$UV_PROJECT_ENVIRONMENT/bin/python" -m pytest -q -x -p no:cacheprovider
+            )
 
             echo "=== Backend ==="
+            # The revision that was tested, not whatever was pushed since.
+            git merge --ff-only --quiet "$REV"
+            if [ "$(git rev-parse HEAD)" != "$REV" ] || ! git diff --quiet HEAD; then
+              echo "WARNING: the live checkout has local work the gate did not test"
+            fi
             cd backend
-            uv sync
+            uv sync --frozen
             sudo systemctl restart energy-api
 
             echo "=== Frontend ==="
@@ -30,5 +68,11 @@ jobs:
             npm ci --silent
             npm run build
 
-            echo "=== Done ==="
+            echo "=== Health ==="
+            for _ in $(seq 1 30); do
+              curl -sf -o /dev/null http://127.0.0.1:8004/api/health && break
+              sleep 1
+            done
             systemctl is-active energy-api
+            curl -sf -o /dev/null http://127.0.0.1:8004/api/health
+            echo "deployed $REV"

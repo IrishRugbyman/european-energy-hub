@@ -2,7 +2,7 @@
 
 Live dashboard for European gas and power markets - [energy.lbzgiu.xyz](https://energy.lbzgiu.xyz)
 
-[![CI](https://github.com/IrishRugbyman/european-energy-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/IrishRugbyman/european-energy-hub/actions/workflows/ci.yml)
+[![CI](https://github.com/IrishRugbyman/european-energy-hub/actions/workflows/deploy.yml/badge.svg)](https://github.com/IrishRugbyman/european-energy-hub/actions/workflows/deploy.yml)
 
 Daily-refreshing data from AGSI+, ENTSO-E, ENTSOG, and Netztransparenz across five dashboards and 60+ API endpoints. The /spreads page documents a 57-phase quantitative signal research arc on day-ahead power fair value.
 
