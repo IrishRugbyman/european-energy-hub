@@ -255,8 +255,22 @@ export interface NuclearHeatRiskPlant {
   peak_fc_date: string | null
   fc_alert_level: 'normal' | 'watch' | 'warning' | 'critical'
   implied_river_c: number | null
-  river_limit_c: number
-  summer_limit_c: number
+  river_limit_c: number | null // null where the permit was not checked
+  summer_limit_c: number | null
+  n_cut: number | null // past summers of the alert at this plant, in days
+  n_alert: number | null
+  n_hit: number | null // alerts followed by a cut
+}
+
+/** One unit held below its nominal power for the environment, from EDF's notice. */
+export interface NuclearHeatCut {
+  notice_id: string
+  plant_code: string
+  unit_name: string
+  start_ts: string
+  end_ts: string
+  available_mw: number
+  nominal_mw: number | null
 }
 
 export interface NuclearHeatRiskTrendPoint {
@@ -270,8 +284,8 @@ export interface NuclearHeatRiskTrendPoint {
 export interface NuclearHeatRiskResponse {
   plants: NuclearHeatRiskPlant[]
   trend: NuclearHeatRiskTrendPoint[]
-  capacity_critical_mw: number
-  capacity_warning_mw: number
+  cuts: NuclearHeatCut[] // in force or announced, every French nuclear plant
+  cuts_read_at: string | null // null: EDF's notices were not read, cuts unknown
   refreshed_at: string | null
 }
 

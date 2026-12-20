@@ -354,6 +354,18 @@ export function dominantFuelColor(fuel: string | null | undefined): string {
   return FUEL_PALETTE[fuel] ?? '#374151'
 }
 
+// The water each French nuclear plant cools with, on a dark surface: checked for colour-blind
+// separation and contrast in this order.
+export const WATER_PALETTE: Record<string, string> = {
+  'Rhone':     '#338ced',
+  'Garonne':   '#e76624',
+  'Gironde':   '#00a888',
+  'Seine':     '#d28e05',
+  'Meuse':     '#e24d8b',
+  'Moselle':   '#0aac23',
+  'North Sea': '#9887ef',
+}
+
 // IPCC AR6 lifecycle median emission factors, gCO2eq/kWh
 export const EMISSION_FACTORS: Record<string, number> = {
   coal:        820,

@@ -1563,8 +1563,6 @@ def test_generation_heat_risk(client):
     data = r.json()
     assert "plants" in data
     assert "trend" in data
-    assert "capacity_critical_mw" in data
-    assert "capacity_warning_mw" in data
     plants = data["plants"]
     assert len(plants) >= 1
     p = plants[0]
@@ -1572,7 +1570,6 @@ def test_generation_heat_risk(client):
     assert "temp_max_c" in p
     assert "alert_level" in p
     assert p["alert_level"] in ("normal", "watch", "warning", "critical")
-    assert data["capacity_critical_mw"] >= 0
     # Tricastin is critical in fixture
     critical = [x for x in plants if x["alert_level"] == "critical"]
     assert len(critical) >= 1
@@ -1582,6 +1579,32 @@ def test_generation_heat_risk(client):
     # Forecast row present
     fc_rows = [t for t in data["trend"] if t["is_forecast"]]
     assert len(fc_rows) >= 1
+
+
+def test_generation_heat_risk_lists_edf_cuts_by_start(client):
+    data = client.get("/api/generation/heat-risk").json()
+    assert data["cuts_read_at"] == "2026-06-25T04:20:00+00:00"
+    assert [c["unit_name"] for c in data["cuts"]] == ["GOLFECH 2", "CIVAUX 1"]
+    assert data["cuts"][0] == {
+        "notice_id": "n1", "plant_code": "GOLFECH", "unit_name": "GOLFECH 2",
+        "start_ts": "2026-06-24T10:00:00Z", "end_ts": "2026-06-29T22:00:00Z",
+        "available_mw": 260.0, "nominal_mw": 1310.0,
+    }  # fmt: skip
+
+
+def test_generation_heat_risk_without_the_cuts_table_says_not_read(tmp_path, monkeypatch):
+    import duckdb
+    from fastapi.testclient import TestClient
+
+    path = tmp_path / "hub.duckdb"
+    with duckdb.connect(str(path)) as conn:
+        conn.execute("CREATE TABLE meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
+        conn.execute("INSERT INTO meta VALUES ('heat_cuts_polled_at', '')")
+    monkeypatch.setenv("ENERGY_DB", str(path))
+    from app.main import app
+
+    body = TestClient(app).get("/api/generation/heat-risk").json()
+    assert body["cuts_read_at"] is None and body["cuts"] == [] and body["plants"] == []
 
 
 def test_market_pulse(client):

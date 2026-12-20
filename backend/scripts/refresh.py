@@ -46,6 +46,7 @@ from analytics.gas import build_facilities_table, build_storage_tables
 from analytics.gas_flows import build_gas_flows_tables
 from analytics.generation import build_generation_tables, compute_forecast_accuracy
 from analytics.heat_calls import finish_snapshot as finish_heat_calls
+from analytics.heat_cuts import build_heat_cuts
 from analytics.heat_risk import build_heat_risk_tables
 from analytics.hedge import build_hedge_tables
 from analytics.hub_calls import finish_snapshot
@@ -209,6 +210,7 @@ def rebuild(skip_ingest: bool = False) -> None:
 
     logger.info("Building nuclear heat risk tables from Open-Meteo...")
     heat_risk_tables = build_heat_risk_tables()
+    heat_cuts, heat_cuts_polled_at = build_heat_cuts()
 
     logger.info("Building UGS facilities reference table...")
     facilities_df = build_facilities_table()
@@ -327,6 +329,7 @@ def rebuild(skip_ingest: bool = False) -> None:
         _write_hydro(conn, hydro_tables)
         _write_hydro_balance(conn, hydro_balance_tables)
         _write_heat_risk(conn, heat_risk_tables)
+        _write_heat_cuts(conn, heat_cuts)
 
         now_iso = datetime.now(UTC).isoformat()
         conn.execute("CREATE TABLE IF NOT EXISTS meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
@@ -348,6 +351,11 @@ def rebuild(skip_ingest: bool = False) -> None:
         )
         conn.execute(
             "INSERT OR REPLACE INTO meta VALUES (?, ?)", ["refreshed_at_heat_risk", now_iso]
+        )
+        # Empty when EDF's notices could not be read: no row must then not read as "no cut".
+        conn.execute(
+            "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+            ["heat_cuts_polled_at", heat_cuts_polled_at.isoformat() if heat_cuts_polled_at else ""],
         )
         conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", ["refreshed_at_hydro", now_iso])
         conn.execute(
@@ -1386,6 +1394,23 @@ def _write_hydro_balance(conn: duckdb.DuckDBPyConnection, tables: dict) -> None:
         conn.unregister("_hydro_bal_ser")
 
     logger.info("hydro balance tables written")
+
+
+def _write_heat_cuts(conn: duckdb.DuckDBPyConnection, cuts: pd.DataFrame) -> None:
+    conn.execute("""
+        CREATE OR REPLACE TABLE nuclear_heat_cuts (
+            notice_id    VARCHAR,
+            plant_code   VARCHAR,
+            unit_name    VARCHAR,
+            start_ts     TIMESTAMPTZ,
+            end_ts       TIMESTAMPTZ,
+            available_mw REAL,
+            nominal_mw   REAL
+        )
+    """)
+    if not cuts.empty:
+        conn.register("_hc", cuts)
+        conn.execute("INSERT INTO nuclear_heat_cuts SELECT * FROM _hc")
 
 
 def _write_heat_risk(conn: duckdb.DuckDBPyConnection, tables: dict) -> None:

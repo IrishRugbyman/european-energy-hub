@@ -1,7 +1,7 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { api, type EuAnnualFuelRow, type GenMonthlyRow, type EuCiDailyPoint, type ZoneCfRow, type EuPriceRePoint, type EuGenHourlyPoint, type EuDuckCurvePoint, type CapacityAnnualRow, type NegHoursMonthlyRow, type NegHoursZoneRow, type ZonePriceReCorrRow, type MonthlyFuelMixRow, type ZoneHourlyProfileRow, type ZoneTtfCorrRow, type ZoneCarbonIntensityRow, type ForecastAccuracyRow, type CrossZoneSpreadPoint, type ZoneNetFlowRow, type NuclearCountryRow, type NuclearFrTrendPoint, type NuclearScatterPoint, type NuclearHeatRiskPlant, type NuclearHeatRiskTrendPoint } from '@/lib/api'
+import { api, type EuAnnualFuelRow, type GenMonthlyRow, type EuCiDailyPoint, type ZoneCfRow, type EuPriceRePoint, type EuGenHourlyPoint, type EuDuckCurvePoint, type CapacityAnnualRow, type NegHoursMonthlyRow, type NegHoursZoneRow, type ZonePriceReCorrRow, type MonthlyFuelMixRow, type ZoneHourlyProfileRow, type ZoneTtfCorrRow, type ZoneCarbonIntensityRow, type ForecastAccuracyRow, type CrossZoneSpreadPoint, type ZoneNetFlowRow, type NuclearCountryRow, type NuclearFrTrendPoint, type NuclearScatterPoint, type NuclearHeatRiskPlant, type NuclearHeatRiskResponse } from '@/lib/api'
 import {
   BarChart, Bar, Cell, LineChart, Line, ComposedChart, Area, AreaChart,
   ScatterChart, Scatter,
@@ -9,6 +9,9 @@ import {
 } from 'recharts'
 
 import { StaleBanner } from '@/components/StaleBanner'
+import { WATER_PALETTE } from '@/lib/scales'
+import { fmt } from '@/lib/utils'
+import { alertInSeason, cutHeadline, cutRows, gw, parisTime, pastAlertText, type CutRow } from '@/lib/heatCuts'
 
 export const Route = createFileRoute('/generation')({
   component: GenerationTrends,
@@ -1400,255 +1403,211 @@ const ALERT_COLORS: Record<string, string> = {
   watch:    '#eab308',
   normal:   '#22c55e',
 }
-const ALERT_BG: Record<string, string> = {
-  critical: 'rgba(239,68,68,0.15)',
-  warning:  'rgba(249,115,22,0.12)',
-  watch:    'rgba(234,179,8,0.10)',
-  normal:   'rgba(34,197,94,0.08)',
-}
 const ALERT_LABELS: Record<string, string> = {
   critical: 'Critical',
   warning:  'Warning',
   watch:    'Watch',
   normal:   'Normal',
 }
-const RIVER_COLORS: Record<string, string> = {
-  Rhone:   '#3b82f6',
-  Garonne: '#f97316',
-  Loire:   '#22c55e',
-  Moselle: '#a855f7',
+
+const ANNOUNCED_SHOWN = 5
+
+function CutRows({ title, rows }: { title: string; rows: CutRow[] }) {
+  if (rows.length === 0) return null
+  return (
+    <tbody>
+      <tr className="border-t border-border">
+        <th colSpan={4} scope="rowgroup" className="pt-2 pb-1 text-left text-[10px] font-semibold text-muted-foreground">{title}</th>
+      </tr>
+      {rows.map((r) => (
+        <tr key={r.key} className="border-t border-border">
+          <td className="py-1 pr-3 whitespace-nowrap">{r.unit}</td>
+          <td className="pr-3 whitespace-nowrap tabular-nums">
+            {r.available_mw.toFixed(0)}{r.nominal_mw !== null && ` of ${r.nominal_mw.toFixed(0)}`}
+          </td>
+          <td className="pr-3 whitespace-nowrap tabular-nums">{parisTime(r.start)}</td>
+          <td className="whitespace-nowrap tabular-nums">{parisTime(r.end)}</td>
+        </tr>
+      ))}
+    </tbody>
+  )
 }
 
-function HeatRiskSection({
-  plants,
-  trend,
-  capacityCriticalMw,
-  capacityWarningMw,
-}: {
-  plants: NuclearHeatRiskPlant[]
-  trend: NuclearHeatRiskTrendPoint[]
-  capacityCriticalMw: number
-  capacityWarningMw: number
-}) {
-  const anyAlert = plants.some((p) => p.alert_level !== 'normal')
-  const maxAlertLevel = plants.some((p) => p.alert_level === 'critical')
-    ? 'critical'
-    : plants.some((p) => p.alert_level === 'warning')
-    ? 'warning'
-    : plants.some((p) => p.alert_level === 'watch')
-    ? 'watch'
-    : 'normal'
-
-  // Group trend by river, compute max per date (for river-level overview chart)
-  const rivers = [...new Set(plants.map((p) => p.river))]
-  const riverTrend: Record<string, Record<string, number | null>> = {}
-  for (const pt of trend) {
-    if (!riverTrend[pt.river]) riverTrend[pt.river] = {}
-    const existing = riverTrend[pt.river][pt.obs_date]
-    if (existing === undefined || (pt.temp_max_c ?? 0) > (existing ?? 0)) {
-      riverTrend[pt.river][pt.obs_date] = pt.temp_max_c
-    }
-  }
-  // Dates sorted (last 60 obs + forecast)
-  const allDates = [...new Set(trend.filter((t) => !t.is_forecast).map((t) => t.obs_date))]
-    .sort((a, b) => a.localeCompare(b))
-    .slice(-60)
-  const fcDates = [...new Set(trend.filter((t) => t.is_forecast).map((t) => t.obs_date))].sort((a, b) =>
-    a.localeCompare(b)
+function HeatCutsSection({ data }: { data: NuclearHeatRiskResponse }) {
+  const [showAll, setShowAll] = useState(false)
+  const now = new Date()
+  const { plants, trend, cuts, cuts_read_at: readAt } = data
+  const rows = cutRows(cuts, now)
+  const announced = rows.filter((r) => !r.inForce)
+  const cutPlants = new Set(
+    cuts.filter((c) => new Date(c.start_ts) <= now && new Date(c.end_ts) > now).map((c) => c.plant_code),
   )
-  const chartDates = [...allDates, ...fcDates]
-  const chartData = chartDates.map((d) => {
-    const row: Record<string, string | number | null | boolean> = {
-      date: d,
-      isForecast: fcDates.includes(d),
-    }
-    for (const river of rivers) {
-      row[river] = riverTrend[river]?.[d] ?? null
-    }
-    return row
-  })
-  const firstFcDate = fcDates[0]
+  const inSeason = plants.some((p) => alertInSeason(p.obs_date))
+
+  // Hottest plant per water body and day
+  const waters = Object.keys(WATER_PALETTE).filter((w) => plants.some((p) => p.river === w))
+  const byDate = new Map<string, Record<string, number>>()
+  for (const pt of trend) {
+    const row = byDate.get(pt.obs_date) ?? {}
+    if (pt.temp_max_c !== null) row[pt.river] = Math.max(row[pt.river] ?? -Infinity, pt.temp_max_c)
+    byDate.set(pt.obs_date, row)
+  }
+  const fcDates = new Set(trend.filter((t) => t.is_forecast).map((t) => t.obs_date))
+  const dates = [...byDate.keys()].sort((a, b) => a.localeCompare(b))
+  const chartDates = [...dates.filter((d) => !fcDates.has(d)).slice(-60), ...dates.filter((d) => fcDates.has(d))]
+  const chartData = chartDates.map((date) => ({ date, ...byDate.get(date) }))
+  const firstFcDate = chartDates.find((d) => fcDates.has(d))
 
   return (
-    <div className="mb-6">
-      {/* Alert banner */}
-      {anyAlert && (
-        <div
-          className="mb-4 px-4 py-3 rounded-lg border flex items-start gap-3"
-          style={{
-            background: ALERT_BG[maxAlertLevel],
-            borderColor: ALERT_COLORS[maxAlertLevel] + '60',
-          }}
-        >
-          <div className="mt-0.5 text-base" style={{ color: ALERT_COLORS[maxAlertLevel] }}>
-            {maxAlertLevel === 'critical' ? '⚠' : '●'}
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-sm font-semibold" style={{ color: ALERT_COLORS[maxAlertLevel] }}>
-              Nuclear thermal curtailment risk: {ALERT_LABELS[maxAlertLevel]}
-            </div>
-            <div className="text-xs text-muted-foreground mt-0.5">
-              {capacityCriticalMw > 0 && (
-                <span className="mr-3">
-                  <span style={{ color: ALERT_COLORS.critical }}>
-                    {(capacityCriticalMw / 1000).toFixed(1)} GW critical
-                  </span>{' '}
-                  (est. river &ge;29°C - above all permit levels)
-                </span>
-              )}
-              {capacityWarningMw > 0 && (
-                <span>
-                  <span style={{ color: ALERT_COLORS.warning }}>
-                    {(capacityWarningMw / 1000).toFixed(1)} GW warning
-                  </span>{' '}
-                  (est. river &ge;27°C - summer derogation limit)
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
+    <div className="mb-6" data-testid="heat-cuts">
       <div className="mb-3">
-        <h1 className="text-base font-semibold">Nuclear Thermal Risk</h1>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          Daily max air temperature at French nuclear plant locations. Alerts are based on
-          estimated river temperature (seasonal offset from Hub'Eau calibration, 2008-2026):
-          watch when river &ge;24°C (ASN permit limit), warning &ge;27°C (summer derogation),
-          critical &ge;29°C. Active May-Sep only.
+        <h1 className="text-base font-semibold">French nuclear heat cuts</h1>
+        <p className="text-xs text-muted-foreground mt-0.5 max-w-3xl">
+          Reactors that EDF holds below capacity for environmental reasons, such as a river too warm to take more heat. From EDF's
+          own notices on ENTSO-E, for all plants and up to seven days ahead.
         </p>
       </div>
 
-      {/* River temp multi-line chart */}
-      <div className="mb-4">
-        <div className="text-xs text-muted-foreground mb-1">
-          Max air temperature by river basin - 60-day trailing + 10-day forecast (dashed)
-        </div>
-        <ResponsiveContainer width="100%" height={220}>
-          <ComposedChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-            <XAxis
-              dataKey="date"
-              tickFormatter={(v: string) => v.slice(5)}
-              tick={{ fontSize: 10, fill: '#94a3b8' }}
-              interval={Math.max(1, Math.floor(chartDates.length / 10))}
-            />
-            <YAxis
-              domain={[15, 45]}
-              tick={{ fontSize: 10, fill: '#94a3b8' }}
-              tickFormatter={(v) => `${v}°`}
-              width={30}
-            />
-            <Tooltip
-              contentStyle={{ background: '#0f172a', border: '1px solid #1e293b', fontSize: 11 }}
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              formatter={(v: any, name: any) => [v != null ? `${(v as number).toFixed(1)}°C` : '--', String(name)]}
-              labelFormatter={(l) => `${l}${fcDates.includes(l as string) ? ' (forecast)' : ''}`}
-            />
-            {firstFcDate && (
-              <ReferenceLine x={firstFcDate} stroke="#475569" strokeDasharray="3 3"
-                label={{ value: 'forecast', position: 'top', fontSize: 8, fill: '#64748b' }} />
+      <div className="mb-6 rounded-lg border border-border bg-card p-3">
+        <p className="text-sm font-medium" data-testid="heat-cuts-headline">{cutHeadline(cuts, readAt, now)}</p>
+        {readAt && (
+          <p className="text-[10px] text-muted-foreground mt-0.5">Notices read {parisTime(readAt)}, French time.</p>
+        )}
+        {rows.length > 0 && (
+          <div className="overflow-x-auto mt-3">
+            <table className="w-full text-xs" data-testid="heat-cuts-table">
+              <thead>
+                <tr className="text-left text-muted-foreground">
+                  <th className="py-1 pr-3 font-medium">Unit</th>
+                  <th className="pr-3 font-medium">Held at (MW)</th>
+                  <th className="pr-3 font-medium">From</th>
+                  <th className="font-medium">To</th>
+                </tr>
+              </thead>
+              <CutRows title="In force" rows={rows.filter((r) => r.inForce)} />
+              <CutRows title="Announced" rows={showAll ? announced : announced.slice(0, ANNOUNCED_SHOWN)} />
+            </table>
+            {announced.length > ANNOUNCED_SHOWN && (
+              <button
+                type="button"
+                className="mt-2 text-xs underline text-muted-foreground hover:text-foreground"
+                onClick={() => setShowAll(!showAll)}
+              >
+                {showAll ? 'Show fewer' : `Show all ${announced.length} announced`}
+              </button>
             )}
-            {rivers.map((river) => (
-              <Line
-                key={river}
-                type="monotone"
-                dataKey={river}
-                stroke={RIVER_COLORS[river] ?? '#94a3b8'}
-                strokeWidth={1.5}
-                dot={false}
-                connectNulls
-                name={river}
-                strokeDasharray={undefined}
-              />
-            ))}
-          </ComposedChart>
-        </ResponsiveContainer>
-        <div className="flex flex-wrap gap-4 mt-1 text-[10px] text-muted-foreground">
-          {rivers.map((r) => (
-            <div key={r} className="flex items-center gap-1.5">
-              <div className="w-5 h-0.5 rounded" style={{ background: RIVER_COLORS[r] ?? '#94a3b8' }} />
-              {r}
-            </div>
-          ))}
-          <div className="text-xs text-muted-foreground/60 mt-0.5">
-            Alerts: river &ge;24°C watch, &ge;27°C warning, &ge;29°C critical (May-Sep)
           </div>
-        </div>
+        )}
       </div>
 
-      {/* Per-plant grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-        {plants.map((p) => (
-          <div
-            key={p.plant_code}
-            className="rounded-lg border p-3 text-xs"
-            style={{
-              background: ALERT_BG[p.alert_level],
-              borderColor: ALERT_COLORS[p.alert_level] + '50',
-            }}
-          >
-            <div className="flex items-center justify-between mb-1">
-              <div className="font-semibold text-foreground">{p.plant_name}</div>
-              <div
-                className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
-                style={{
-                  background: ALERT_COLORS[p.alert_level] + '30',
-                  color: ALERT_COLORS[p.alert_level],
-                }}
-              >
-                {ALERT_LABELS[p.alert_level]}
-              </div>
-            </div>
-            <div className="text-muted-foreground mb-1.5" style={{ color: RIVER_COLORS[p.river] }}>
-              {p.river} • {(p.capacity_mw / 1000).toFixed(1)} GW
-            </div>
-            <div className="flex items-end gap-2 mb-1">
-              <span
-                className="text-xl font-bold tabular-nums"
-                style={{ color: ALERT_COLORS[p.alert_level] }}
-              >
-                {p.temp_max_c?.toFixed(1)}°C
-              </span>
-              {p.anomaly_c != null && (
-                <span className={`text-[10px] mb-0.5 ${p.anomaly_c >= 0 ? 'text-red-400' : 'text-green-400'}`}>
-                  {p.anomaly_c >= 0 ? '+' : ''}{p.anomaly_c.toFixed(1)}° vs avg
-                </span>
-              )}
-            </div>
-            <div className="text-muted-foreground text-[10px] space-y-0.5">
-              {p.implied_river_c != null && (
-                <div className="flex items-center gap-1">
-                  <span>Est. river temp:</span>
-                  <span
-                    className="font-semibold"
-                    style={{ color: p.implied_river_c >= p.summer_limit_c ? ALERT_COLORS.critical : p.implied_river_c >= p.river_limit_c ? ALERT_COLORS.warning : '#94a3b8' }}
-                  >
-                    ~{p.implied_river_c.toFixed(1)}°C
-                  </span>
-                  <span className="text-muted-foreground/60">
-                    (limit {p.river_limit_c}°C / {p.summer_limit_c}°C derog.)
-                  </span>
-                </div>
-              )}
-              <div>5yr avg air: {p.avg5_temp_c?.toFixed(1)}°C</div>
-              <div>{p.days_above_35_last5}/5 recent days river &ge;24°C</div>
-              {p.peak_fc_temp_c != null && (
-                <div>
-                  Next 10d peak: <span style={{ color: ALERT_COLORS[p.fc_alert_level] }}>
-                    {p.peak_fc_temp_c.toFixed(1)}°C
-                  </span>{' '}
-                  {p.peak_fc_date ? `on ${p.peak_fc_date}` : ''}
-                </div>
-              )}
-            </div>
+      <div className="mb-3">
+        <h2 className="text-sm font-semibold">Temperature alert by plant</h2>
+        <p className="text-xs text-muted-foreground mt-0.5 max-w-3xl">
+          An early hint, not a forecast of cuts: most alerts in past summers were not followed by one
+          (<Link to="/track-record" search={{ desk: 'calls' }} className="underline hover:text-foreground">record</Link>).
+          The plants are those cut at least once in the summers of 2021 to 2026. Water temperature is estimated from air
+          temperature, with a link measured on the Rhone, so it is weakest at Gravelines (sea) and Chooz: watch from 24°C, warning
+          from 27°C, critical from 29°C, May to September only.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mb-5">
+        {[...plants]
+          .sort((a, b) => Number(cutPlants.has(b.plant_code)) - Number(cutPlants.has(a.plant_code)))
+          .map((p) => <HeatPlantCard key={p.plant_code} p={p} cut={cutPlants.has(p.plant_code)} inSeason={inSeason} />)}
+      </div>
+
+      <div className="text-xs text-muted-foreground mb-1">
+        Daily maximum air temperature at the plants, by water body: last 60 days, then the 10-day forecast
+      </div>
+      <ResponsiveContainer width="100%" height={220}>
+        <LineChart data={chartData} margin={{ top: 12, right: 8, left: 0, bottom: 4 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+          <XAxis
+            dataKey="date"
+            tickFormatter={(v: string) => v.slice(5)}
+            tick={{ fontSize: 10, fill: '#94a3b8' }}
+            interval={Math.max(1, Math.floor(chartDates.length / 10))}
+          />
+          <YAxis
+            domain={['auto', 'auto']}
+            tick={{ fontSize: 10, fill: '#94a3b8' }}
+            tickFormatter={(v) => `${v}°`}
+            width={30}
+          />
+          <Tooltip
+            contentStyle={{ background: '#0f172a', border: '1px solid #1e293b', fontSize: 11 }}
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            formatter={(v: any, name: any) => [v != null ? `${(v as number).toFixed(1)}°C` : '--', String(name)]}
+            labelFormatter={(l) => `${l}${fcDates.has(l as string) ? ' (forecast)' : ''}`}
+          />
+          {firstFcDate && (
+            <ReferenceLine x={firstFcDate} stroke="#475569" strokeDasharray="3 3"
+              label={{ value: 'forecast', position: 'top', fontSize: 10, fill: '#94a3b8' }} />
+          )}
+          {waters.map((w) => (
+            <Line key={w} type="monotone" dataKey={w} name={w} stroke={WATER_PALETTE[w]} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+          ))}
+        </LineChart>
+      </ResponsiveContainer>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1 text-[10px] text-muted-foreground">
+        {waters.map((w) => (
+          <div key={w} className="flex items-center gap-1.5">
+            <div className="w-5 h-0.5 rounded" style={{ background: WATER_PALETTE[w] }} />
+            {w}
           </div>
         ))}
       </div>
       <div className="text-[10px] text-muted-foreground mt-2">
-        Source: Open-Meteo (ERA5 reanalysis + ECMWF forecast). River temp typically 5°C below
-        air max in sustained heat. ASN permit limits: 24-28°C depending on plant and season.
-        Forecasts update twice daily with refresh.
+        Sources: ENTSO-E outage notices (EDF), Open-Meteo. Both are read at each refresh, twice a day.
+      </div>
+    </div>
+  )
+}
+
+function HeatPlantCard({ p, cut, inSeason }: { p: NuclearHeatRiskPlant; cut: boolean; inSeason: boolean }) {
+  const color = ALERT_COLORS[p.alert_level]
+  const past = pastAlertText(p)
+  return (
+    <div className={`rounded-lg border p-3 text-xs bg-card ${cut ? 'border-foreground/50' : 'border-border'}`}>
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <div className="font-semibold text-foreground">{p.plant_name}</div>
+        <div className="flex gap-1">
+          {cut && (
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-foreground text-background">Cut by EDF</span>
+          )}
+          {inSeason ? (
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold" style={{ background: color + '30', color }}>
+              {ALERT_LABELS[p.alert_level]}
+            </span>
+          ) : (
+            <span className="px-1.5 py-0.5 rounded text-[10px] text-muted-foreground bg-muted">Off until May</span>
+          )}
+        </div>
+      </div>
+      <div className="text-muted-foreground mb-1.5">{p.river} • {gw(p.capacity_mw)}</div>
+      <div className="flex items-end gap-2 mb-1">
+        <span className="text-xl font-bold tabular-nums">{fmt(p.temp_max_c, 1, '°C')}</span>
+        <span className="text-[10px] mb-0.5 text-muted-foreground">
+          air max{p.anomaly_c != null && `, ${p.anomaly_c >= 0 ? '+' : ''}${p.anomaly_c.toFixed(1)}° vs 5-year average`}
+        </span>
+      </div>
+      <div className="text-muted-foreground text-[10px] space-y-0.5">
+        {inSeason && p.implied_river_c != null && (
+          <div>
+            Water est. ~{p.implied_river_c.toFixed(1)}°C
+            {p.river_limit_c != null && ` (limit ${p.river_limit_c}°C, ${p.summer_limit_c}°C in a heat wave)`}
+          </div>
+        )}
+        {p.peak_fc_temp_c != null && (
+          <div>
+            Next 10 days: air up to {p.peak_fc_temp_c.toFixed(1)}°C{p.peak_fc_date && ` on ${p.peak_fc_date}`}
+            {inSeason && p.fc_alert_level !== 'normal' && (
+              <span style={{ color: ALERT_COLORS[p.fc_alert_level] }}> ({ALERT_LABELS[p.fc_alert_level].toLowerCase()})</span>
+            )}
+          </div>
+        )}
+        {past && <div>{past}</div>}
       </div>
     </div>
   )
@@ -2179,14 +2138,7 @@ function GenerationTrends() {
       </div>
 
       <div id="gen-nuclear">
-        {(heatRiskData?.plants.length ?? 0) > 0 && (
-          <HeatRiskSection
-            plants={heatRiskData!.plants}
-            trend={heatRiskData!.trend}
-            capacityCriticalMw={heatRiskData!.capacity_critical_mw}
-            capacityWarningMw={heatRiskData!.capacity_warning_mw}
-          />
-        )}
+        {(heatRiskData?.plants.length ?? 0) > 0 && <HeatCutsSection data={heatRiskData!} />}
         {(nuclearData?.country_latest.length ?? 0) > 0 && (
           <NuclearTrackerSection
             countryLatest={nuclearData!.country_latest}

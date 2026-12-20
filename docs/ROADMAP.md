@@ -403,11 +403,9 @@ No new pages until Phases 91-93 land. Freight runs the same arc (freight ROADMAP
 
 The ledger exists (`forecast_ledger` in `market_data`, insert-only under a trigger) and the "Hub calls" tab of
 `/track-record` shows the three calls built on 2026-12-19: the `/spreads` reading (`docs/PREREG-hub-calls.md`), the
-imbalance direction (`docs/PREREG-hub-calls-imbalance.md`) and the nuclear heat alert (`docs/PREREG-hub-calls-heat.md`). The
+imbalance direction (`docs/PREREG-hub-calls-imbalance.md`) and the nuclear heat alert (`docs/PREREG-hub-calls-heat-v2.md`). The
 fourth, p2_d1, was dropped (CHANGELOG). What is left is to read the records and act on them.
 
-- [ ] Heat panel on `/generation`: in the replay 11% of alerts were followed by a cut. Decide before May 2027: drop the four
-      plants never cut, add Chooz, Blayais, Gravelines and Nogent, show the cuts EDF has announced (outage recorder) first.
 - [ ] Heat alert: first calls for 1 May 2027; verdict after 30 September 2027 by the rule in the PREREG file.
 - [ ] Imbalance call: verdict at 250 scored days (about September 2027). In the replay it does not beat the weekday: decide
       before then whether `/imbalance` should keep showing the signal, whose 65.6% uses inputs not yet published.

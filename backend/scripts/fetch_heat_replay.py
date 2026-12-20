@@ -6,12 +6,13 @@ environment, which has the ENTSO-E client and the notice parser:
 
     cd ~/quant/market-data && heavy .venv/bin/python ~/quant/energy/backend/scripts/fetch_heat_replay.py
 
-Files go to ``backend/data/heat_replay/`` (not committed); a summer already there is skipped.
+Files go to ``backend/data/heat_replay/`` (not committed); a summer, or a plant of it, already there is
+skipped.
 
 * ``notices_<year>.jsonl``: the last revision of every French nuclear outage notice (ENTSO-E A80).
   About five minutes per summer.
-* ``weather_<year>.json``: Open-Meteo previous-runs API, hourly temperature at each plant as forecast
-  about 24 hours earlier. Cattenom has none before 2024.
+* ``weather_<year>.json``: ``{plant code: answer}`` of Open-Meteo's previous-runs API, hourly temperature
+  at the plant as forecast about 24 hours earlier. Some plants have none before 2024.
 """
 
 from __future__ import annotations
@@ -82,26 +83,36 @@ def fetch_notices(raw, year: int) -> None:
 
 
 def fetch_weather(year: int) -> None:
-    """Hourly temperature forecast the day before, one block per plant in panel order."""
+    """Hourly temperature forecast the day before, for the panel's plants not in the file yet.
 
-    def get() -> str:
-        r = requests.get(
-            WEATHER_URL,
-            params={
-                "latitude": ",".join(str(p["lat"]) for p in NUCLEAR_PLANTS),
-                "longitude": ",".join(str(p["lon"]) for p in NUCLEAR_PLANTS),
-                "hourly": "temperature_2m,temperature_2m_previous_day1",
-                "timezone": "Europe/Paris",
-                "start_date": f"{year}-{EDGES[0]}",
-                "end_date": f"{year}-09-30",
-            },
-            timeout=200,
-        )
-        r.raise_for_status()
-        return r.text
+    One plant per request, saved as it comes: several at once time out on some summers.
+    """
+    path = OUT / f"weather_{year}.json"
+    have = json.loads(path.read_text()) if path.exists() else {}
+    for plant in NUCLEAR_PLANTS:
+        code = plant["code"]
+        if code in have:
+            continue
 
-    _save(OUT / f"weather_{year}.json", _retry(get, f"weather {year}"))
-    print(year, "weather", flush=True)
+        def get(p=plant) -> dict:
+            r = requests.get(
+                WEATHER_URL,
+                params={
+                    "latitude": p["lat"],
+                    "longitude": p["lon"],
+                    "hourly": "temperature_2m,temperature_2m_previous_day1",
+                    "timezone": "Europe/Paris",
+                    "start_date": f"{year}-{EDGES[0]}",
+                    "end_date": f"{year}-09-30",
+                },
+                timeout=120,
+            )
+            r.raise_for_status()
+            return r.json()
+
+        have[code] = _retry(get, f"weather {year} {code}")
+        _save(path, json.dumps(have))
+        print(year, "weather", code, flush=True)
 
 
 def main() -> None:
@@ -110,8 +121,7 @@ def main() -> None:
     today = date.today()
     raw = None
     for year in range(FIRST_YEAR, today.year + (today.month >= 10)):
-        if not (OUT / f"weather_{year}.json").exists():
-            fetch_weather(year)
+        fetch_weather(year)
         if not (OUT / f"notices_{year}.jsonl").exists():
             raw = raw or _raw_client()
             fetch_notices(raw, year)

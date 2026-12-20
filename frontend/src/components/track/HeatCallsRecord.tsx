@@ -31,7 +31,7 @@ export function HeatCallsRecord() {
         <h2 id="heat-calls-title" className="text-lg font-semibold">French nuclear heat alert, next day</h2>
         <p className="text-sm text-muted-foreground max-w-3xl">
           From May to September the hub logs, for each of the nine plants on the <span className="font-medium">/generation</span> page,
-          whether tomorrow's forecast puts its river at 24°C or more (watch, warning or critical). The alert is right if EDF reports
+          whether tomorrow's forecast puts its cooling water at 24°C or more (watch, warning or critical). The alert is right if EDF reports
           that day a unit held below capacity for environmental reasons.
         </p>
         <p className="text-sm max-w-3xl">

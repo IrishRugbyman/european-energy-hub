@@ -1,5 +1,23 @@
 # Energy Hub Changelog
 
+## 2026-12-20 - The nuclear heat panel shows EDF's cuts first
+
+- `/generation`: the panel opens with the reactors EDF holds below capacity for environmental reasons, in force or announced for
+  the next seven days, from its own ENTSO-E notices (`analytics/heat_cuts.py`, table `nuclear_heat_cuts`). All French nuclear
+  plants, all year: Chooz, Cattenom and Saint-Alban were also cut in October 2026, when the temperature alert is off. If the outage
+  recorder has not answered for 12 hours, the page says so instead of "no cut".
+- The badge on the landing page and on `/power` now appears only for an EDF cut. It used to show the gigawatts at plants with a
+  warning or critical level, while a critical day was followed by a cut 18% of the time. `capacity_critical_mw` and
+  `capacity_warning_mw` are gone from `/api/generation/heat-risk`.
+- Temperature alert: Cruas, Dampierre, Belleville and Chinon out (999 alerts, no cut in six summers), Blayais, Nogent, Chooz and
+  Gravelines in. Each plant shows how its alert did in past summers; from October to April it reads "Off until May". Capacities are
+  now the units' nominal power from EDF's notices (Saint-Alban 2.7 GW, not 1.5; Bugey 3.6, not 1.9; Golfech 2.6, not 1.4).
+- Heat call version 2 for the new list, `docs/PREREG-hub-calls-heat-v2.md`; version 1 never issued a call. Replay: 7344 plant-days,
+  485 with a cut, 17% of alerts followed by a cut (was 11%), 66% of cuts with an alert (was 79%), CSI 0.15 against 0.63 for "cut two
+  days earlier", difference -0.47 [-0.56, -0.39]. The list was chosen on the same summers, so the gain in precision is no evidence.
+- **The alert does not work at Gravelines (2 of 15 cut days) and is weak at Chooz (26 of 90)**: the air-to-water link was measured on
+  the Rhone.
+
 ## 2026-12-19 - Phase 91, last call: the nuclear heat alert goes on the ledger
 
 - From May to September the first refresh of the day logs, for each of the nine plants of the `/generation` heat panel, whether

@@ -128,7 +128,7 @@ export function heatReferenceText(backtest: HeatCallBacktestRow[]): string {
   )
 }
 
-const PLANT_NAMES: Record<string, string> = { SAINT_ALBAN: 'Saint-Alban', CRUAS: 'Cruas-Meysse' }
+const PLANT_NAMES: Record<string, string> = { SAINT_ALBAN: 'Saint-Alban', SAINT_LAURENT: 'Saint-Laurent', CRUAS: 'Cruas-Meysse' }
 
 /** Plant code to the name used on /generation. */
 export function plantName(code: string): string {

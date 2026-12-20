@@ -27,7 +27,6 @@ MF-D7 as in :mod:`hub_calls`: the ledger stores the outcome only, every score is
 from __future__ import annotations
 
 import math
-import re
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -37,11 +36,13 @@ import numpy as np
 import pandas as pd
 from loguru import logger
 
+from analytics.heat_cuts import cut_segments, is_environmental_cut, plant_code
 from analytics.heat_risk import _MONTHLY_RIVER_OFFSET, NUCLEAR_PLANTS, SUMMER_MONTHS, _alert
 from analytics.hub_calls import PROJECT, write_tables
 
 MODEL = "heat_alert_level"
-MODEL_VERSION = "1"
+#: 2: the plants of the panel since 2026-12-20. Version 1 never issued a call.
+MODEL_VERSION = "2"
 TARGET = "nuclear_heat_cut"
 TZ = "Europe/Paris"
 PLANTS = [p["code"] for p in NUCLEAR_PLANTS]
@@ -52,10 +53,6 @@ MIN_EVENTS = 30
 #: Block length of the bootstrap, in days: a heat wave is one event, not ten.
 BLOCK_DAYS = 10
 N_BOOT = 2000
-CANCELLED = "A09"
-#: EDF writes the plant's name differently from the panel for this one only.
-_UNIT_PLANT = {"ST ALBAN": "SAINT_ALBAN"}
-_ENVIRONMENT = re.compile(r"environ", re.IGNORECASE)
 
 _SCORES = ("precision", "recall", "csi", "ref_precision", "ref_recall", "ref_csi")
 _SCORE_COLS = ", ".join(f"{c} DOUBLE" for c in _SCORES)
@@ -102,33 +99,22 @@ def _day_start(day: date) -> pd.Timestamp:
 
 def plant_of(unit_name: str | None) -> str | None:
     """Panel code of an ENTSO-E unit name (``BUGEY 3`` -> ``BUGEY``), None if not on the panel."""
-    name = re.sub(r"\s*\d+$", "", (unit_name or "").strip().upper())
-    code = _UNIT_PLANT.get(name, name)
+    code = plant_code(unit_name)
     return code if code in PLANTS else None
-
-
-def is_environmental_cut(notice: dict) -> bool:
-    """A notice still in force that gives the environment as its reason."""
-    return notice["doc_status"] != CANCELLED and bool(
-        _ENVIRONMENT.search(str(notice["reason"] or ""))
-    )
 
 
 def cut_days(notices: Iterable[dict]) -> set[tuple[str, date]]:
     """``(plant, local day)`` pairs with at least one unit held below capacity for the environment.
 
-    ``notices`` holds one revision per event (the last), with ``available`` as the recorder stores it:
-    ``[[start, end, MW], ...]``.
+    ``notices`` holds one revision per event (the last).
     """
     out: set[tuple[str, date]] = set()
     for n in notices:
         plant = plant_of(n["unit_name"])
         if plant is None or not is_environmental_cut(n):
             continue
-        for a, b, mw in n["available"]:
-            start, end = (pd.Timestamp(x).tz_convert(TZ) for x in (a, b))
-            if end <= start or (n["nominal_mw"] is not None and mw >= n["nominal_mw"]):
-                continue
+        for a, b, _ in cut_segments(n):
+            start, end = a.tz_convert(TZ), b.tz_convert(TZ)
             day, last = start.date(), (end - pd.Timedelta(microseconds=1)).date()
             while day <= last:
                 out.add((plant, day))

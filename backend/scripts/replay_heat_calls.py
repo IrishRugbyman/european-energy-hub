@@ -40,8 +40,9 @@ def load_temperatures() -> pd.DataFrame:
     """Daily maximum per plant as forecast the day before: ``plant_code``, ``day``, ``temp_max_c``."""
     parts = []
     for path in sorted(SOURCE.glob("weather_*.json")):
-        for plant, block in zip(hc.PLANTS, json.loads(path.read_text()), strict=True):
-            h = block["hourly"]
+        blocks = json.loads(path.read_text())
+        for plant in hc.PLANTS:
+            h = blocks[plant]["hourly"]
             t = pd.Series(
                 h["temperature_2m_previous_day1"], index=pd.to_datetime(h["time"]), dtype=float
             )

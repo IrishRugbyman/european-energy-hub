@@ -1765,8 +1765,24 @@ class NuclearHeatRiskPlant(BaseModel):
     peak_fc_date: str | None
     fc_alert_level: str
     implied_river_c: float | None
-    river_limit_c: float
-    summer_limit_c: float
+    river_limit_c: float | None  # None where the permit was not checked
+    summer_limit_c: float | None
+    # Past summers of the alert at this plant (plant-days), None before the replay is in the snapshot
+    n_cut: int | None
+    n_alert: int | None
+    n_hit: int | None  # alerts followed by a cut
+
+
+class NuclearHeatCut(BaseModel):
+    """One unit held below its nominal power for the environment, from EDF's notice."""
+
+    notice_id: str
+    plant_code: str
+    unit_name: str
+    start_ts: str  # UTC
+    end_ts: str  # UTC
+    available_mw: float
+    nominal_mw: float | None
 
 
 class NuclearHeatRiskTrendPoint(BaseModel):
@@ -1780,8 +1796,8 @@ class NuclearHeatRiskTrendPoint(BaseModel):
 class NuclearHeatRiskResponse(BaseModel):
     plants: list[NuclearHeatRiskPlant]
     trend: list[NuclearHeatRiskTrendPoint]
-    capacity_critical_mw: int
-    capacity_warning_mw: int
+    cuts: list[NuclearHeatCut]  # in force or announced, every French nuclear plant, by start
+    cuts_read_at: str | None  # last reading of EDF's notices; None: not read, cuts unknown
     refreshed_at: str | None
 
 

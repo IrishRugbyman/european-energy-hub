@@ -11,6 +11,7 @@ import { BorderPanel } from '@/components/power/BorderPanel'
 import { InterconnectionLayer, type BorderKey, type InterconnMode } from '@/components/power/InterconnectionLayer'
 import { StaleBanner } from '@/components/StaleBanner'
 import { mostCommonDay, shortDay } from '@/lib/freshness'
+import { cutBadge } from '@/lib/heatCuts'
 import { FUEL_PALETTE, renewablePctColor, carbonIntensityColor, computeCarbonIntensity, zoneName, ZONE_TO_HYDRO_COUNTRY, NO_PRICE_FILL, NO_PRICE_STROKE } from '@/lib/scales'
 
 export const Route = createFileRoute('/power')({
@@ -298,6 +299,7 @@ function MapDashboard() {
     staleTime: 60 * 60 * 1000,
     refetchOnWindowFocus: false,
   })
+  const nuclearCut = heatRiskData ? cutBadge(heatRiskData.cuts, new Date()) : null
 
   const { data: hydroData } = useQuery<HydroMapResponse>({
     queryKey: ['hydro-map'],
@@ -660,33 +662,18 @@ function MapDashboard() {
       {/* above the EU conditions strip */}
       <StaleBanner datasetKey="power" className="sm:bottom-24 lg:bottom-16" />
 
-      {/* Nuclear heat risk alert - shown when any FR plant is at warning or critical */}
-      {heatRiskData && (heatRiskData.capacity_critical_mw > 0 || heatRiskData.capacity_warning_mw > 0) && (() => {
-        const critPlants = heatRiskData.plants.filter((p) => p.alert_level === 'critical')
-        const warnPlants = heatRiskData.plants.filter((p) => p.alert_level === 'warning')
-        const totalAtRisk = heatRiskData.capacity_critical_mw + heatRiskData.capacity_warning_mw
-        const isCritical = heatRiskData.capacity_critical_mw > 0
-        const bgClass = isCritical
-          ? 'bg-red-950/80 border-red-600/60 text-red-200'
-          : 'bg-amber-950/80 border-amber-600/60 text-amber-200'
-        const label = isCritical ? 'CRITICAL' : 'WARNING'
-        const labelClass = isCritical ? 'text-red-400' : 'text-amber-400'
-        const plantSummary = critPlants.length > 0
-          ? critPlants.slice(0, 3).map((p) => `${p.plant_name} (${p.temp_max_c?.toFixed(1)}°C)`).join(', ')
-          : warnPlants.slice(0, 3).map((p) => `${p.plant_name} (${p.temp_max_c?.toFixed(1)}°C)`).join(', ')
-        return (
-          <a
-            href="/generation"
-            className={`absolute top-16 left-1/2 -translate-x-1/2 z-[999] flex items-center gap-2 px-3 py-1.5 rounded-lg border backdrop-blur-sm text-xs cursor-pointer hover:opacity-90 transition-opacity whitespace-nowrap ${bgClass}`}
-          >
-            <span className={`font-bold text-[11px] ${labelClass}`}>FR NUCLEAR {label}</span>
-            <span className="text-muted-foreground hidden sm:inline">|</span>
-            <span className="hidden sm:inline">{(totalAtRisk / 1000).toFixed(1)} GW at risk</span>
-            <span className="text-muted-foreground hidden md:inline">|</span>
-            <span className="hidden md:inline">{plantSummary}</span>
-          </a>
-        )
-      })()}
+      {/* Nuclear heat cuts - only when EDF has one in force or announced */}
+      {nuclearCut && (
+        <a
+          href="/generation"
+          className="absolute top-16 left-1/2 -translate-x-1/2 z-[999] flex items-center gap-2 px-3 py-1.5 rounded-lg border backdrop-blur-sm text-xs cursor-pointer hover:opacity-90 transition-opacity whitespace-nowrap bg-amber-950/80 border-amber-600/60 text-amber-200"
+        >
+          <span className="font-bold text-[11px] text-amber-400">FR nuclear, heat</span>
+          <span>{nuclearCut.value}</span>
+          <span className="text-muted-foreground hidden md:inline">|</span>
+          <span className="hidden md:inline">{nuclearCut.detail}</span>
+        </a>
+      )}
 
       {/* Side panel */}
       {panelOpen && (

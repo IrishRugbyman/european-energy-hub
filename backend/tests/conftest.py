@@ -1139,6 +1139,25 @@ def _seed_db(path: str) -> None:
     conn.execute(
         "INSERT INTO meta VALUES (?, ?)", ["refreshed_at_heat_risk", "2026-06-25T08:00:00+00:00"]
     )
+    # EDF's own cuts: one at a plant of the panel, one at a plant outside it
+    conn.execute("""
+        CREATE TABLE nuclear_heat_cuts (
+            notice_id VARCHAR, plant_code VARCHAR, unit_name VARCHAR,
+            start_ts TIMESTAMPTZ, end_ts TIMESTAMPTZ, available_mw REAL, nominal_mw REAL
+        )
+    """)
+    conn.executemany(
+        "INSERT INTO nuclear_heat_cuts VALUES (?,?,?,?,?,?,?)",
+        [
+            ["n2", "CIVAUX", "CIVAUX 1", "2026-06-26T22:00:00+00:00",
+             "2026-06-28T22:00:00+00:00", 0.0, 1495.0],
+            ["n1", "GOLFECH", "GOLFECH 2", "2026-06-24T10:00:00+00:00",
+             "2026-06-29T22:00:00+00:00", 260.0, 1310.0],
+        ],
+    )  # fmt: skip
+    conn.execute(
+        "INSERT INTO meta VALUES (?, ?)", ["heat_cuts_polled_at", "2026-06-25T04:20:00+00:00"]
+    )
 
     # Hydro reservoir tables (Phase 84)
     conn.execute("""

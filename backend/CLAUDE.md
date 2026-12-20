@@ -33,7 +33,7 @@ fits anything runs at build time, on the snapshot it is about to be served from.
 
 **Build-time** (`gas`, `lng`, `power`, `spreads`, `flows`, `generation`, `island`,
 `imbalance.build_imbalance_tables`, `congestion`, `gas_flows`, `divergence`, `hydro`,
-`hydro_balance`, `us_gas`, `us_power`, `us_plants`, `battery`, `heat_risk`, `hedge`, `track_record`): called only by
+`hydro_balance`, `us_gas`, `us_power`, `us_plants`, `battery`, `heat_risk`, `heat_cuts`, `hedge`, `track_record`): called only by
 `refresh.py`. They read the **PostgreSQL `market_data`** DB through the market-data loaders
 (`from loaders._base import get_read_conn, _query`) and return `dict[str, DataFrame]` that a
 `_write_*` helper in refresh.py persists. They must never touch energy_hub.duckdb.
@@ -252,12 +252,17 @@ noise first.
   forecast of D is stored at 18:30 Berlin. It re-reads `market_data` rather than `imbalance_daily` /
   `generation_forecast_daily`, which stop at the last reBAP day and accept half-published days. Never feed it a fresher
   input than `REBAP_LAG` / `NRV_LAG` allow. Replay: `scripts/replay_imbalance_calls.py` (seconds).
+- `analytics/heat_cuts.py` is what the `/generation` heat panel shows first, and what drives the badge on the landing page and
+  `/power`: the cuts EDF has in force or announced (`nuclear_heat_cuts`, all French nuclear plants, all year), from market-data's
+  outage recorder. `meta.heat_cuts_polled_at` is empty when the last poll is older than 12 h or unreadable: the page then says the
+  notices were not read, never "no cut". `heat_calls` reads notices through the same functions.
 - `analytics/heat_calls.py` (Phase 91, last call) is the third in that pass: the `/generation` heat level of tomorrow per plant, May
   to September only, so it issues nothing in winter. It takes `nuclear_heat_risk_trend` from the same refresh (no second
   Open-Meteo call) and settles on `entsoe_outage_revision` / `recorder_polls`, written by `market-data-outages.timer`: a day without
   a poll after noon is `no_observation`, never "no cut". Changing `RIVER_THRESHOLDS`, the offsets or the plant list in
-  `heat_risk.py` changes the claim: bump `MODEL_VERSION` and write a new PREREG. Replay: `scripts/fetch_heat_replay.py` (market-data's
-  venv, about 30 min, cached in `data/heat_replay/`) then `scripts/replay_heat_calls.py` (seconds).
+  `heat_risk.py` changes the claim: bump `MODEL_VERSION` and write a new PREREG (version 2, `docs/PREREG-hub-calls-heat-v2.md`, is
+  the plant list of 2026-12-20). Replay: `scripts/fetch_heat_replay.py` (market-data's venv, about 30 min, cached in
+  `data/heat_replay/`, only missing plants and summers are asked for) then `scripts/replay_heat_calls.py` (seconds).
 - EUA everywhere in this app is `load_eua_calibrated_daily` (the CO2.L ETC rescaled to the
   EEX auction level), via `load_spread_inputs(..., eua_calibrated=True)` and `_build_prices`.
   The raw `load_eua_daily` is the ETC and sits 3-5 EUR below the allowance by 2026.

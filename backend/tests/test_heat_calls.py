@@ -59,7 +59,8 @@ def test_river_and_level_at_the_thresholds(temp, day, river, level):
         ("BUGEY 3", "BUGEY"),
         ("ST ALBAN 2", "SAINT_ALBAN"),
         ("Golfech 1 ", "GOLFECH"),
-        ("BLAYAIS 1", None),  # on an estuary, not on the panel
+        ("BLAYAIS 1", "BLAYAIS"),
+        ("CRUAS 2", None),  # never cut, off the panel since version 2
         (None, None),
     ],
 )
@@ -68,8 +69,8 @@ def test_plant_of(unit, plant):
 
 
 def test_plant_of_reaches_every_plant_of_the_panel():
-    units = ["TRICASTIN 1", "CRUAS 2", "ST ALBAN 1", "BUGEY 2", "GOLFECH 1", "DAMPIERRE 4",
-             "BELLEVILLE 1", "CATTENOM 3", "CHINON 1"]  # fmt: skip
+    units = ["TRICASTIN 1", "BLAYAIS 2", "ST ALBAN 1", "BUGEY 2", "GOLFECH 1", "NOGENT 2",
+             "CHOOZ 1", "CATTENOM 3", "GRAVELINES 6"]  # fmt: skip
     assert {hc.plant_of(u) for u in units} == set(hc.PLANTS)
 
 
@@ -91,7 +92,7 @@ def test_cut_days_reads_every_wording_of_the_reason(reason):
         {"reason": "B19"},
         {"reason": None},
         {"doc_status": "A09"},  # cancelled
-        {"unit_name": "BLAYAIS 1"},
+        {"unit_name": "CRUAS 1"},
         {"available": segments("2027-07-13T08:00:00+00:00", "2027-07-13T18:00:00+00:00", 900.0)},
     ],
 )
@@ -213,7 +214,7 @@ def observed(cut: bool) -> dict:
 
 
 def test_settle_updates_cut_no_cut_and_a_missed_day():
-    pend = pd.DataFrame([led(1), led(2, plant="CRUAS"), led(3, day="2027-07-14")])
+    pend = pd.DataFrame([led(1), led(2, plant="CHOOZ"), led(3, day="2027-07-14")])
     got = hc.settle_updates(pend, {("BUGEY", D)}, {D}, datetime(2027, 7, 16, 13, 50, tzinfo=UTC))
     assert {u["ledger_id"]: u["outcome"] for u in got} == {
         1: observed(True), 2: observed(False), 3: {"status": "no_observation"},
@@ -272,7 +273,7 @@ def test_derive_and_summary_by_hand():
     ledger = pd.DataFrame(
         [
             led(1, outcome=observed(True)),
-            led(2, plant="CRUAS", outcome=observed(False)),
+            led(2, plant="CHOOZ", outcome=observed(False)),
             led(3, plant="GOLFECH", alert=False, reference=True, outcome=observed(True)),
             led(4, day="2027-07-16"),
             led(5, day="2027-07-14", outcome={"status": "no_observation"}),
@@ -292,13 +293,13 @@ def test_derive_accepts_pending_frames_without_an_outcome_column():
 
 def test_score_replay_scopes():
     a = flags([(d, True, False, True) for d in range(1, 6)])
-    b = a.assign(target_date=[date(2026, 7, d) for d in range(1, 6)], plant_code="CRUAS", cut=False)
+    b = a.assign(target_date=[date(2026, 7, d) for d in range(1, 6)], plant_code="CHOOZ", cut=False)
     got = {(r["scope"], r["key"]): r for r in hc.score_replay(pd.concat([a, b]))}
     assert set(got) == {
-        ("all", "all"), ("year", "2026"), ("year", "2027"), ("plant", "BUGEY"), ("plant", "CRUAS"),
+        ("all", "all"), ("year", "2026"), ("year", "2027"), ("plant", "BUGEY"), ("plant", "CHOOZ"),
     }  # fmt: skip
     assert got["all", "all"]["precision"] == 1 / 2
-    assert got["plant", "CRUAS"]["csi"] == 0 and got["plant", "CRUAS"]["diff_lo"] is None
+    assert got["plant", "CHOOZ"]["csi"] == 0 and got["plant", "CHOOZ"]["diff_lo"] is None
 
 
 # ---------------------------------------------------------------- refresh pass and endpoint
@@ -315,7 +316,7 @@ def tables() -> dict[str, pd.DataFrame]:
     ledger = pd.DataFrame(
         [
             led(1, outcome=observed(True)),
-            led(2, plant="CRUAS", alert=False, outcome=observed(False)),
+            led(2, plant="CHOOZ", alert=False, outcome=observed(False)),
             led(3, day="2027-07-16"),
         ]
     )

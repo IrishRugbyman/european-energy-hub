@@ -22,7 +22,9 @@ Calibration key results (Roquemaure, downstream reference - northern plants are 
 Alert thresholds applied directly to implied_river_c (river-temp terms), May-Sep only:
   watch    >= 24C: ASN normal permit limit
   warning  >= 27C: summer derogation limit
-  critical >= 29C: above all permit levels, curtailment highly likely
+  critical >= 29C: above all permit levels
+No level means that a cut is likely: in the summers of 2021 to 2026, 17% of alerts and 27% of critical days were
+followed by one (heat_calls). What EDF has announced is in heat_cuts.
 Outside May-Sep the alert is always "normal" (permit limits only apply in summer).
 
 Called at refresh time; writes three tables to energy_hub.duckdb:
@@ -41,28 +43,19 @@ import pandas as pd
 import requests
 from loguru import logger
 
-# French nuclear plants on thermally-constrained rivers.
-# capacity_mw is the curtailable output (not installed - excludes units long offline).
+# The French nuclear plants that EDF cut for environmental reasons at least once in the summers of 2021
+# to 2026, by its own ENTSO-E notices (docs/CHANGELOG.md, 2026-12-20). Cruas, Dampierre, Belleville and
+# Chinon were on the list until then and were never cut.
+# capacity_mw: sum of the units' nominal power in those notices.
+# river_limit_c / summer_limit_c: normal and heat-wave permit limits for the river; None where not checked.
 NUCLEAR_PLANTS: list[dict[str, Any]] = [
-    # river_limit_c: ASN normal permit limit for river water temperature (°C).
-    # summer_limit_c: summer derogation limit (granted by ASN during heat waves).
     {
         "code": "TRICASTIN",
         "name": "Tricastin",
         "river": "Rhone",
         "lat": 44.332,
         "lon": 4.732,
-        "capacity_mw": 3600,
-        "river_limit_c": 24.0,
-        "summer_limit_c": 27.0,
-    },
-    {
-        "code": "CRUAS",
-        "name": "Cruas-Meysse",
-        "river": "Rhone",
-        "lat": 44.638,
-        "lon": 4.755,
-        "capacity_mw": 3700,
+        "capacity_mw": 3660,
         "river_limit_c": 24.0,
         "summer_limit_c": 27.0,
     },
@@ -72,7 +65,7 @@ NUCLEAR_PLANTS: list[dict[str, Any]] = [
         "river": "Rhone",
         "lat": 45.408,
         "lon": 4.805,
-        "capacity_mw": 1500,
+        "capacity_mw": 2670,
         "river_limit_c": 24.0,
         "summer_limit_c": 27.0,
     },
@@ -81,8 +74,8 @@ NUCLEAR_PLANTS: list[dict[str, Any]] = [
         "name": "Bugey",
         "river": "Rhone",
         "lat": 45.797,
-        "lon": 5.270,
-        "capacity_mw": 1850,
+        "lon": 5.27,
+        "capacity_mw": 3580,
         "river_limit_c": 24.0,
         "summer_limit_c": 27.0,
     },
@@ -92,49 +85,59 @@ NUCLEAR_PLANTS: list[dict[str, Any]] = [
         "river": "Garonne",
         "lat": 44.107,
         "lon": 0.851,
-        "capacity_mw": 1400,
+        "capacity_mw": 2620,
         "river_limit_c": 24.0,
         "summer_limit_c": 28.0,
     },
     {
-        "code": "DAMPIERRE",
-        "name": "Dampierre",
-        "river": "Loire",
-        "lat": 47.734,
-        "lon": 2.514,
-        "capacity_mw": 3700,
-        "river_limit_c": 24.0,
-        "summer_limit_c": 27.0,
+        "code": "BLAYAIS",
+        "name": "Blayais",
+        "river": "Gironde",
+        "lat": 45.256,
+        "lon": -0.693,
+        "capacity_mw": 3640,
+        "river_limit_c": None,
+        "summer_limit_c": None,
     },
     {
-        "code": "BELLEVILLE",
-        "name": "Belleville",
-        "river": "Loire",
-        "lat": 47.510,
-        "lon": 2.868,
-        "capacity_mw": 2600,
-        "river_limit_c": 24.0,
-        "summer_limit_c": 27.0,
+        "code": "NOGENT",
+        "name": "Nogent",
+        "river": "Seine",
+        "lat": 48.515,
+        "lon": 3.518,
+        "capacity_mw": 2620,
+        "river_limit_c": None,
+        "summer_limit_c": None,
+    },
+    {
+        "code": "CHOOZ",
+        "name": "Chooz",
+        "river": "Meuse",
+        "lat": 50.09,
+        "lon": 4.789,
+        "capacity_mw": 3000,
+        "river_limit_c": None,
+        "summer_limit_c": None,
     },
     {
         "code": "CATTENOM",
         "name": "Cattenom",
         "river": "Moselle",
-        "lat": 49.400,
+        "lat": 49.4,
         "lon": 6.218,
-        "capacity_mw": 5400,
+        "capacity_mw": 5200,
         "river_limit_c": 24.0,
         "summer_limit_c": 28.0,
     },
     {
-        "code": "CHINON",
-        "name": "Chinon",
-        "river": "Loire",
-        "lat": 47.231,
-        "lon": 0.164,
-        "capacity_mw": 1900,
-        "river_limit_c": 24.0,
-        "summer_limit_c": 27.0,
+        "code": "GRAVELINES",
+        "name": "Gravelines",
+        "river": "North Sea",
+        "lat": 51.015,
+        "lon": 2.136,
+        "capacity_mw": 5460,
+        "river_limit_c": None,
+        "summer_limit_c": None,
     },
 ]
 

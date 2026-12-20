@@ -223,6 +223,7 @@ from .schemas import (
     NonlinearScatterPoint,
     NuclearCountryRow,
     NuclearFrTrendPoint,
+    NuclearHeatCut,
     NuclearHeatRiskPlant,
     NuclearHeatRiskResponse,
     NuclearHeatRiskTrendPoint,
@@ -1402,9 +1403,11 @@ def generation_nuclear_tracker():
 
 @app.get("/api/generation/heat-risk", response_model=NuclearHeatRiskResponse)
 def generation_heat_risk():
-    """Nuclear thermal curtailment risk: air temperature at French nuclear plant locations
-    vs 5yr seasonal avg. Includes 10-day forecast. Thresholds recalibrated against
-    Hub'Eau river data (Roquemaure 2008-2026): watch>=30C, warning>=33C, critical>=36C."""
+    """French nuclear heat cuts: what EDF has announced, then the temperature alert per plant.
+
+    ``cuts`` come from EDF's own outage notices. ``alert_level`` is an estimate from air temperature,
+    May to September, and each plant carries how often it was followed by a cut in past summers.
+    """
     plants_df = db.query("""
         SELECT plant_code, plant_name, river, capacity_mw, lat, lon,
                obs_date::TEXT AS obs_date, temp_max_c, avg5_temp_c, anomaly_c,
@@ -1419,59 +1422,64 @@ def generation_heat_risk():
         FROM nuclear_heat_risk_trend
         ORDER BY obs_date, plant_code
     """)
+    cuts_df = db.query("SELECT * FROM nuclear_heat_cuts ORDER BY start_ts, unit_name")
+    past_df = db.query(
+        "SELECT key, n_cut, n_alert, n_hit FROM heat_calls_backtest WHERE scope = 'plant'"
+    )
+    past = {} if past_df.empty else past_df.set_index("key").astype(int).to_dict("index")
+    no_past = {"n_cut": None, "n_alert": None, "n_hit": None}
 
-    if plants_df is None or plants_df.empty:
-        return NuclearHeatRiskResponse(
-            plants=[],
-            trend=[],
-            capacity_critical_mw=0,
-            capacity_warning_mw=0,
-            refreshed_at=None,
-        )
-
-    plants = [
-        NuclearHeatRiskPlant(
-            plant_code=str(r.plant_code),
-            plant_name=str(r.plant_name),
-            river=str(r.river),
-            capacity_mw=int(r.capacity_mw),
-            lat=float(r.lat),
-            lon=float(r.lon),
-            obs_date=_iso(r.obs_date),
-            temp_max_c=_float(r.temp_max_c),
-            avg5_temp_c=_float(r.avg5_temp_c),
-            anomaly_c=_float(r.anomaly_c),
-            alert_level=str(r.alert_level),
-            days_above_35_last5=int(r.days_above_35_last5),
-            peak_fc_temp_c=_float(r.peak_fc_temp_c),
-            peak_fc_date=_iso(r.peak_fc_date),
-            fc_alert_level=str(r.fc_alert_level),
-            implied_river_c=_float(r.implied_river_c),
-            river_limit_c=float(r.river_limit_c),
-            summer_limit_c=float(r.summer_limit_c),
-        )
-        for r in plants_df.itertuples()
-    ]
-
-    trend = [
-        NuclearHeatRiskTrendPoint(
-            plant_code=str(r.plant_code),
-            river=str(r.river),
-            obs_date=str(r.obs_date),
-            temp_max_c=_float(r.temp_max_c),
-            is_forecast=bool(r.is_forecast),
-        )
-        for r in (trend_df if trend_df is not None else pd.DataFrame()).itertuples()
-    ]
-
-    cap_critical = sum(p.capacity_mw for p in plants if p.alert_level == "critical")
-    cap_warning = sum(p.capacity_mw for p in plants if p.alert_level == "warning")
+    def utc(ts) -> str:
+        return pd.Timestamp(ts).tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
 
     return NuclearHeatRiskResponse(
-        plants=plants,
-        trend=trend,
-        capacity_critical_mw=cap_critical,
-        capacity_warning_mw=cap_warning,
+        plants=[
+            NuclearHeatRiskPlant(
+                plant_code=str(r.plant_code),
+                plant_name=str(r.plant_name),
+                river=str(r.river),
+                capacity_mw=int(r.capacity_mw),
+                lat=float(r.lat),
+                lon=float(r.lon),
+                obs_date=_iso(r.obs_date),
+                temp_max_c=_float(r.temp_max_c),
+                avg5_temp_c=_float(r.avg5_temp_c),
+                anomaly_c=_float(r.anomaly_c),
+                alert_level=str(r.alert_level),
+                days_above_35_last5=int(r.days_above_35_last5),
+                peak_fc_temp_c=_float(r.peak_fc_temp_c),
+                peak_fc_date=_iso(r.peak_fc_date),
+                fc_alert_level=str(r.fc_alert_level),
+                implied_river_c=_float(r.implied_river_c),
+                river_limit_c=_float(r.river_limit_c),
+                summer_limit_c=_float(r.summer_limit_c),
+                **past.get(str(r.plant_code), no_past),
+            )
+            for r in plants_df.itertuples()
+        ],
+        trend=[
+            NuclearHeatRiskTrendPoint(
+                plant_code=str(r.plant_code),
+                river=str(r.river),
+                obs_date=str(r.obs_date),
+                temp_max_c=_float(r.temp_max_c),
+                is_forecast=bool(r.is_forecast),
+            )
+            for r in trend_df.itertuples()
+        ],
+        cuts=[
+            NuclearHeatCut(
+                notice_id=str(r.notice_id),
+                plant_code=str(r.plant_code),
+                unit_name=str(r.unit_name),
+                start_ts=utc(r.start_ts),
+                end_ts=utc(r.end_ts),
+                available_mw=float(r.available_mw),
+                nominal_mw=_float(r.nominal_mw),
+            )
+            for r in cuts_df.itertuples()
+        ],
+        cuts_read_at=_meta_val("heat_cuts_polled_at") or None,
         refreshed_at=_meta_val("refreshed_at_heat_risk"),
     )
 
