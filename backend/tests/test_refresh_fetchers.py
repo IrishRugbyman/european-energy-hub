@@ -110,10 +110,10 @@ class _FakeClock:
     def clock(self) -> float:
         return self.now
 
-    def run(self, fetcher: str, timeout: float) -> bool:
+    def run(self, fetcher: str, timeout: float) -> str | None:
         self.calls.append((fetcher, timeout))
         self.now += min(self.durations.get(fetcher, 10.0), timeout)
-        return True
+        return "timed out" if self.durations.get(fetcher, 10.0) > timeout else None
 
 
 def test_ingest_phase_skips_fetchers_once_the_budget_is_spent():
@@ -122,8 +122,8 @@ def test_ingest_phase_skips_fetchers_once_the_budget_is_spent():
     from refresh import run_ingest_phase
 
     fake = _FakeClock({"a": 2000, "b": 650, "c": 10})
-    skipped = run_ingest_phase(["a", "b", "c"], budget_s=2700, run=fake.run, clock=fake.clock)
-    assert skipped == ["c"]
+    failed = run_ingest_phase(["a", "b", "c"], budget_s=2700, run=fake.run, clock=fake.clock)
+    assert list(failed) == ["c"] and "skipped" in failed["c"]
     assert [f for f, _ in fake.calls] == ["a", "b"]
 
 
@@ -132,16 +132,17 @@ def test_ingest_phase_caps_each_timeout_to_the_remaining_budget():
     from refresh import run_ingest_phase
 
     fake = _FakeClock({"a": 2000, "b": 5000})
-    run_ingest_phase(["a", "b"], budget_s=2700, run=fake.run, clock=fake.clock)
+    failed = run_ingest_phase(["a", "b"], budget_s=2700, run=fake.run, clock=fake.clock)
     assert fake.calls[1] == ("b", 700.0)
     assert fake.now == 2700.0
+    assert failed == {"b": "timed out"}
 
 
 def test_ingest_phase_runs_everything_when_fetchers_are_fast():
     from refresh import run_ingest_phase
 
     fake = _FakeClock({})
-    assert run_ingest_phase(["a", "b", "c"], budget_s=2700, run=fake.run, clock=fake.clock) == []
+    assert run_ingest_phase(["a", "b", "c"], budget_s=2700, run=fake.run, clock=fake.clock) == {}
     assert len(fake.calls) == 3
 
 
@@ -162,3 +163,24 @@ def test_generation_is_fetched_before_the_border_fetchers():
     """gen-full has no other scheduled run; the nightly ingest covers ntc and scheduled."""
     order = INGEST_FETCHERS.index
     assert order("entso-e-gen-full") < min(order("entso-e-ntc"), order("entso-e-scheduled"))
+
+
+@needs_market_data
+def test_ingest_alert_waits_for_four_runs_and_says_which_source(tmp_path, monkeypatch):
+    from loaders import run_health
+    from refresh import ingest_alert
+
+    monkeypatch.setattr(run_health, "HEALTH_DIR", tmp_path)
+    alerts = [ingest_alert({"entso-e-ntc": "timed out after 565s"}, 24) for _ in range(5)]
+    assert [bool(a) for a in alerts] == [False, False, False, True, False]
+    assert "entso-e-ntc: 4 runs in a row" in alerts[3] and "timed out" in alerts[3]
+    assert ingest_alert({}, 24) == ""
+
+
+@needs_market_data
+def test_ingest_alert_is_immediate_when_a_quarter_of_the_sources_fail(tmp_path, monkeypatch):
+    from loaders import run_health
+    from refresh import ingest_alert
+
+    monkeypatch.setattr(run_health, "HEALTH_DIR", tmp_path)
+    assert "6 of 24" in ingest_alert({f"s{i}": "down" for i in range(6)}, 24)

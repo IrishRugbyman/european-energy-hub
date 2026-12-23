@@ -1,5 +1,13 @@
 # Energy Hub Changelog
 
+## 2026-12-23 - The refresh fetches everything again, and says when a source keeps failing
+
+- Every run used the full 45-minute fetch budget: border capacities were cut and scheduled flows skipped. market-data now asks
+  ENTSO-E for eight series at a time. Generation, hydro, capacities and scheduled flows took 9.6 minutes together on 2026-12-23
+  (generation alone took 20), so the fetch phase should end after about 20 minutes. The budget stays as a safety limit.
+- A source that fails or is skipped on four runs in a row, or a quarter of them at once, now fails the unit after the rebuild, which
+  sends the alert email. Before, it was only a warning in the journal.
+
 ## 2026-12-23 - One price call per zone and day, whatever the hour of the refresh
 
 - A refresh between midnight and 13:00 Berlin would have logged the price calls of the next day a second time: the ledger's key

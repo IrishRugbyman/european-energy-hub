@@ -88,9 +88,10 @@ market tables.
 ## The ingest step
 
 `INGEST_FETCHERS` in refresh.py is a list of bare strings shelled out to market-data's
-`ingest.py` in a subprocess. Fetcher failures are logged as warnings and the rebuild
-continues (exit 0); only a rebuild failure exits 1. That tolerance is deliberate, and it is
-also how two silent outages happened, so `tests/test_refresh_fetchers.py` now guards the
+`ingest.py` in a subprocess. A failed, timed out or skipped fetcher is a warning and the rebuild
+continues. The unit exits 1, which emails, when the rebuild fails, or after a good rebuild when a
+source has failed four runs in a row or a quarter of them failed at once (`ingest_alert`, state in
+`market-data/data/health/energy-refresh.json`). Two silent outages came from this step, so `tests/test_refresh_fetchers.py` now guards the
 list: no duplicates, no disabled fetchers (`smard-imbalance-de` raises on call), `rebap-de`
 and `entso-e-hydro` present, every timeout override attached to a fetcher that actually runs
 and no smaller than the 600 s default, and every name a real `ingest.py` command. Add a

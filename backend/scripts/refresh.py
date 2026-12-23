@@ -138,8 +138,15 @@ INGEST_TIMEOUTS = {
 INGEST_BUDGET_S = 2700
 
 
-def run_ingest(fetcher: str, timeout: float | None = None) -> bool:
-    """Run market-data ingest.py for one fetcher. Returns True if OK.
+# Two runs a day. A source that failed or was skipped on the last four fails the unit, after the
+# rebuild, so that alert-email reports it; then once a week. Until 2026-12-23 it was only a warning
+# in the journal, and the border steps were cut short on every run for weeks.
+INGEST_ALERT_AFTER = 4
+INGEST_ALERT_EVERY = 14
+
+
+def run_ingest(fetcher: str, timeout: float | None = None) -> str | None:
+    """Run market-data ingest.py for one fetcher. Returns None if OK, else what went wrong.
 
     ``timeout`` caps the fetcher's own ceiling (used to keep the phase inside its budget).
     """
@@ -156,52 +163,63 @@ def run_ingest(fetcher: str, timeout: float | None = None) -> bool:
         )
         if result.returncode != 0:
             logger.warning(f"ingest {fetcher} exited {result.returncode}: {result.stderr[:500]}")
-            return False
+            last = result.stderr.strip().splitlines()[-1:] or [f"exit {result.returncode}"]
+            return last[0]
         logger.info(f"ingest {fetcher}: OK")
-        return True
+        return None
     except subprocess.TimeoutExpired:
-        logger.warning(f"ingest {fetcher}: timed out after {fetch_timeout}s")
-        return False
+        logger.warning(f"ingest {fetcher}: timed out after {fetch_timeout:.0f}s")
+        return f"timed out after {fetch_timeout:.0f}s"
     except Exception as e:
         logger.warning(f"ingest {fetcher}: {e!r}")
-        return False
+        return repr(e)
 
 
 def run_ingest_phase(
     fetchers: list[str] | None = None,
     budget_s: float = INGEST_BUDGET_S,
-    run: Callable[..., bool] = run_ingest,
+    run: Callable[..., str | None] = run_ingest,
     clock: Callable[[], float] = time.monotonic,
-) -> list[str]:
-    """Run each fetcher in order inside one wall-clock budget; return the skipped ones.
+) -> dict[str, str]:
+    """Run each fetcher in order inside one wall-clock budget; return those that failed, with why.
 
     A fetcher starts only if at least 60 s of budget remain, and its timeout is cut to what
     remains, so the phase can never outlive the budget by more than process teardown.
     """
     fetchers = INGEST_FETCHERS if fetchers is None else fetchers
     deadline = clock() + budget_s
+    failed: dict[str, str] = {}
     skipped: list[str] = []
     for fetcher in fetchers:
         remaining = deadline - clock()
         if remaining < 60:
             skipped.append(fetcher)
+            failed[fetcher] = "skipped, the ingest budget was spent"
             continue
-        run(fetcher, timeout=remaining)
+        error = run(fetcher, timeout=remaining)
+        if error is not None:
+            failed[fetcher] = error
     if skipped:
         logger.warning(
             f"ingest budget of {budget_s:.0f}s spent; skipped {len(skipped)} fetchers: "
             + ", ".join(skipped)
         )
-    return skipped
+    return failed
 
 
-def rebuild(skip_ingest: bool = False) -> None:
+def ingest_alert(failed: dict[str, str], n_sources: int) -> str:
+    """Record this run's failures and return what to alert about, or an empty string."""
+    from loaders import run_health
+
+    failing = run_health.record("energy-refresh", failed)
+    if run_health.broken(len(failed), n_sources):
+        return f"{len(failed)} of {n_sources} sources failed: {', '.join(failed)}"
+    names = run_health.repeated(failing, INGEST_ALERT_AFTER, INGEST_ALERT_EVERY)
+    return f"still failing:\n{run_health.alert_text(failing, names)}" if names else ""
+
+
+def rebuild() -> None:
     """Rebuild energy_hub.duckdb into a temp file and atomically swap it in."""
-    if not skip_ingest:
-        run_ingest_phase()
-    else:
-        logger.info("--skip-ingest: skipping market-data fetch")
-
     logger.info("Building storage tables from market_data (PostgreSQL)...")
     storage_tables = build_storage_tables()
 
@@ -1498,7 +1516,12 @@ if __name__ == "__main__":
     parser.add_argument("--skip-ingest", action="store_true")
     args = parser.parse_args()
     try:
-        rebuild(skip_ingest=args.skip_ingest)
+        failed = None if args.skip_ingest else run_ingest_phase()
+        rebuild()
+        alert = "" if failed is None else ingest_alert(failed, len(INGEST_FETCHERS))
     except Exception as e:
         logger.error(f"refresh failed: {e!r}")
+        sys.exit(1)
+    if alert:
+        logger.error(f"the site was rebuilt, but its sources need a look: {alert}")
         sys.exit(1)
