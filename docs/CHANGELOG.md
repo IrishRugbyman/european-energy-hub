@@ -1,5 +1,13 @@
 # Energy Hub Changelog
 
+## 2026-12-23 - One price call per zone and day, whatever the hour of the refresh
+
+- A refresh between midnight and 13:00 Berlin would have logged the price calls of the next day a second time: the ledger's key
+  holds the horizon, which goes from D+2 to D+1 at midnight. `hub_calls.issue_calls` now skips a zone and day that already has a
+  call. The timer runs at 13:45 and 20:15 UTC, so it never hit this. The imbalance and heat calls always target the next day and
+  are not affected.
+- The storage norm of the entry below was put in the live snapshot by rebuilding its table alone, for that reason.
+
 ## 2026-12-23 - Visible bugs and API protection
 
 - `/gas`: the storage pace card has a winter mode (November to March): net flow against the 5-year average for the date, no verdict

@@ -140,6 +140,34 @@ def test_build_call_rows_pass_the_ledger_validation():
 # ---------------------------------------------------------------- settling
 
 
+@pytest.mark.parametrize(
+    ("logged", "expected"),
+    [
+        ([], ["DE-LU", "FR"]),
+        ([("DE-LU", "2026-12-24")], ["FR"]),
+        ([("DE-LU", "2026-12-24"), ("FR", "2026-12-24")], []),
+        ([("DE-LU", "2026-12-23"), ("FR", "2026-12-23")], ["DE-LU", "FR"]),  # another day
+    ],
+)
+def test_issue_calls_after_midnight_does_not_repeat_a_call(monkeypatch, logged, expected):
+    # The calls for the 24th were logged on the 22nd as D+2. At 02:00 UTC on the 23rd the 24th is
+    # still the next unobserved day but is now D+1, so the ledger's own key would let it through.
+    from loaders import ledger
+
+    written = []
+    monkeypatch.setattr(
+        ledger, "pending", lambda *a, **k: pd.DataFrame(logged, columns=["subject", "series_id"])
+    )
+    monkeypatch.setattr(ledger, "log_forecasts", lambda rows: written.extend(rows) or len(rows))
+    zones = [zone_row(z, as_of="2026-12-22") for z in ("DE-LU", "FR")]
+    power = pd.DataFrame(columns=["zone", "price_date", "base_eur"])
+    n = hc.issue_calls(zones, "v", power, now=utc(2026, 12, 23, 2, 0))
+    assert [(r["subject"], r["series_id"], r["horizon"]) for r in written] == [
+        (z, "2026-12-24", "D+1") for z in expected
+    ]
+    assert n == len(expected)
+
+
 def pend(ledger_id, zone, target, ref=90.0):
     return {
         "ledger_id": ledger_id,

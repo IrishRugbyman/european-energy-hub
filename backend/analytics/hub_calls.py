@@ -27,7 +27,8 @@ Sunday 2026-12-20 before this rule existed; the ledger cannot drop them, so they
 ``counted = False`` and enter no rate. The rule was set before their outcome was public.
 
 **One call per (zone, T).** ``series_id`` is ``T``: the first refresh that has a reading for that
-target logs it and a later refresh, with fresher inputs, is skipped by the ledger's natural key.
+target logs it and :func:`issue_calls` skips it in a later refresh, with fresher inputs. The ledger's
+natural key is not enough: it holds the horizon, which goes from D+2 to D+1 at Berlin midnight.
 That keeps one call per target day and makes the issue time the earliest honest one.
 
 **Not a position.** The day-ahead index cannot be held from one delivery day to the next, so there
@@ -221,11 +222,18 @@ def issue_calls(
     power_daily: pd.DataFrame,
     now: datetime | None = None,
 ) -> int:
-    """Log this refresh's calls; the ledger skips a (zone, target day) already logged."""
-    from loaders.ledger import log_forecasts
+    """Log this refresh's calls, except for a (zone, target day) that already has one.
+
+    Pending calls are enough to look at: a day that can still be called has no result yet, so its
+    call cannot be settled.
+    """
+    from loaders.ledger import log_forecasts, pending
 
     rows = build_call_rows(zones, now or datetime.now(UTC), model_version, power_daily)
-    n = log_forecasts(rows)
+    logged = pending(PROJECT, targets=[TARGET])
+    called = set(zip(logged["subject"], logged["series_id"], strict=True))
+    new = [r for r in rows if (r["subject"], r["series_id"]) not in called]
+    n = log_forecasts(new) if new else 0
     logger.info(f"hub_calls: {n} new of {len(rows)} calls logged")
     return n
 
