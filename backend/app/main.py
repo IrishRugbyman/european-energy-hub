@@ -40,12 +40,10 @@ from da_fair_value.fundamental import FUNDAMENTAL_ZONES
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from slowapi import Limiter
-from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
 
 from . import db
 from .pricing import router as pricing_router
+from .ratelimit import RateLimitMiddleware
 from .schemas import (
     AnalogTrajectoryPoint,
     BacktestEquityPoint,
@@ -369,13 +367,6 @@ from .schemas import (
     ZoneTtfCorrRow,
 )
 
-
-def _rate_limited():
-    from fastapi.responses import JSONResponse
-
-    return JSONResponse(status_code=429, content={"detail": "rate limit exceeded"})
-
-
 # ---------------------------------------------------------------------------
 # In-process TTL cache for expensive OLS-based endpoints.
 # Spreads analytics refit walk-forward models on every request by default;
@@ -385,23 +376,27 @@ def _rate_limited():
 # all subsequent visitors within that hour get instant responses.
 # ---------------------------------------------------------------------------
 
-_API_CACHE: dict[str, tuple[float, Any]] = {}
+_API_CACHE: dict[str, tuple[float, Any, Any]] = {}
 _API_CACHE_LOCK = threading.Lock()
 _API_CACHE_TTL = 600  # seconds
 
 
 def _cached_compute(key: str, fn: Callable[[], Any], ttl: int = _API_CACHE_TTL) -> Any:
-    """Return cached result if fresh, else compute, store, and return."""
+    """Return cached result if fresh, else compute, store, and return.
+
+    A result computed on an older snapshot is never fresh: each entry keeps the snapshot it read.
+    """
+    snapshot = db.snapshot_id()
     now = _time.monotonic()
     with _API_CACHE_LOCK:
         entry = _API_CACHE.get(key)
         if entry is not None:
-            ts, val = entry
-            if now - ts < ttl:
+            ts, val, computed_on = entry
+            if now - ts < ttl and computed_on == snapshot:
                 return val
     result = fn()
     with _API_CACHE_LOCK:
-        _API_CACHE[key] = (now, result)
+        _API_CACHE[key] = (now, result, snapshot)
     return result
 
 
@@ -442,11 +437,9 @@ def _frozen_unavailable(what: str) -> HTTPException:
     )
 
 
-limiter = Limiter(key_func=get_remote_address, default_limits=["120/minute"])
 app = FastAPI(title="energy-api", version="0.1.0")
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, lambda r, e: _rate_limited())
 app.include_router(pricing_router)
+app.add_middleware(RateLimitMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,
@@ -697,12 +690,14 @@ def gas_country(cc: str):
         tail7 = recent_hist.tail(7)
         inj_vals = tail7["injection"].fillna(0) - tail7["withdrawal"].fillna(0)
         c_rate = float(inj_vals.mean()) if not inj_vals.empty else 0.0
+        season = _storage_season(c_date_obj)
         pct_gap = _GAS_FILL_TARGET_PCT - c_pct
         req_total = (pct_gap / 100) * wgv_twh * 1000
         req_rate = req_total / days_to_t if days_to_t > 0 else None
         days_at = req_total / c_rate if c_rate > 0 else None
         pace_stats = GasPaceStats(
             country=cc,
+            season=season,
             current_pct=round(c_pct, 2),
             current_date=c_date_str,
             target_date=nov1.isoformat(),
@@ -712,7 +707,7 @@ def gas_country(cc: str):
             required_gwh_per_day=round(req_rate, 1) if req_rate is not None else None,
             current_rate_gwh_per_day=round(c_rate, 1),
             days_at_current_rate=round(days_at) if days_at is not None else None,
-            on_track=(days_at <= days_to_t) if days_at is not None else None,
+            on_track=_pace_on_track(season, pct_gap, req_rate, c_rate),
             history=[],
         )
 
@@ -788,6 +783,26 @@ def gas_flows_country(cc: str):
 _GAS_FILL_TARGET_PCT = 90.0
 
 
+def _storage_season(day: date) -> str:
+    """'withdrawal' from November to March, when stores empty; 'injection' otherwise."""
+    return "withdrawal" if day.month in (11, 12, 1, 2, 3) else "injection"
+
+
+def _pace_on_track(
+    season: str, pct_gap: float | None, required: float | None, rate: float
+) -> bool | None:
+    """Whether the current net rate reaches the target in time; None when there is no verdict.
+
+    There is none in the withdrawal season. In the injection season a store that is still
+    emptying is behind.
+    """
+    if season == "withdrawal" or pct_gap is None:
+        return None
+    if pct_gap <= 0:
+        return True
+    return None if required is None else rate >= required
+
+
 @app.get("/api/gas/pace", response_model=GasPaceResponse)
 def gas_pace_to_target():
     """EU gas storage pace-to-target.
@@ -857,7 +872,8 @@ def gas_pace_to_target():
     required_total_gwh = (pct_gap / 100) * wgv_twh * 1000  # TWh -> GWh
     required_rate = required_total_gwh / days_to_target if days_to_target > 0 else None
     days_at_current = required_total_gwh / current_rate if current_rate > 0 else None
-    on_track = (days_at_current <= days_to_target) if days_at_current is not None else None
+    season = _storage_season(current_date_obj)
+    on_track = _pace_on_track(season, pct_gap, required_rate, current_rate)
 
     # Build history list (actual fill + seasonal avg5 + injection rate + seasonal band)
     history: list[GasPacePoint] = []
@@ -878,9 +894,10 @@ def gas_pace_to_target():
             )
         )
 
-    # Append projected trajectory from current date to Nov 1 at current rate
+    # Append projected trajectory from current date to Nov 1 at current rate. In the withdrawal
+    # season that line would run to an empty store, so there is none.
     wgv_gwh = wgv_twh * 1000
-    for d_offset in range(1, days_to_target + 1):
+    for d_offset in range(1, days_to_target + 1) if season == "injection" else ():
         proj_day = date.fromordinal(current_date_obj.toordinal() + d_offset)
         projected_gwh_stored = (current_pct / 100 * wgv_gwh) + current_rate * d_offset
         projected_pct = max(0.0, min(projected_gwh_stored / wgv_gwh * 100, 100.0))
@@ -907,7 +924,7 @@ def gas_pace_to_target():
         next_interim_date_str = ni_date.isoformat()
         next_interim_pct_val = ni_pct
 
-    # Seasonal injection rate for today's DOY (5yr band)
+    # Seasonal net flow for today's DOY (5yr band)
     current_doy = current_date_obj.timetuple().tm_yday
     inj_seas = db.query(
         "SELECT avg_gwh_d, p25_gwh_d, p75_gwh_d FROM storage_injection_seasonal "
@@ -920,6 +937,7 @@ def gas_pace_to_target():
 
     stats = GasPaceStats(
         country="EU",
+        season=season,
         current_pct=round(current_pct, 2) if current_pct else None,
         current_date=current_date_str,
         target_date=nov1.isoformat(),
@@ -983,6 +1001,7 @@ def gas_pace_countries():
     if sample_date_obj >= nov1:
         nov1 = date(sample_date_obj.year + 1, 11, 1)
     days_to_t = max(1, (nov1 - sample_date_obj).days)
+    season = _storage_season(sample_date_obj)
 
     rows: list[CountryPaceRow] = []
     for r in latest_df.itertuples():
@@ -992,15 +1011,9 @@ def gas_pace_countries():
         c_rate = float(rates.get(cc, 0.0))
         pct_gap = (_GAS_FILL_TARGET_PCT - c_pct) if c_pct is not None else None
         req_rate: float | None = None
-        on_track: bool | None = None
         if pct_gap is not None and pct_gap > 0:
-            req_total = (pct_gap / 100) * wgv_twh * 1000
-            req_rate = req_total / days_to_t
-            if c_rate > 0:
-                days_at = req_total / c_rate
-                on_track = days_at <= days_to_t
-        elif pct_gap is not None and pct_gap <= 0:
-            on_track = True  # already at or above target
+            req_rate = (pct_gap / 100) * wgv_twh * 1000 / days_to_t
+        on_track = _pace_on_track(season, pct_gap, req_rate, c_rate)
         rows.append(
             CountryPaceRow(
                 country=cc,
@@ -1012,7 +1025,7 @@ def gas_pace_countries():
             )
         )
 
-    return GasPaceCountriesResponse(target_date=nov1.isoformat(), rows=rows)
+    return GasPaceCountriesResponse(season=season, target_date=nov1.isoformat(), rows=rows)
 
 
 @app.get("/api/gas/country-compare", response_model=StorageCountryResponse)
@@ -1230,7 +1243,6 @@ def gas_storage_analogs():
     returns their full injection season trajectories (May 1 to Nov 1) and
     the actual Nov 1 fill for each analog year.
     """
-    _rate_limited()
 
     def _compute():
         from datetime import date as _date
@@ -1993,7 +2005,7 @@ def power_monthly():
 
 
 @app.get("/api/flows", response_model=FlowsResponse)
-def flows(date: str | None = None):
+def flows(date: date | None = None):
     """Latest day's net cross-border flows, or a specific date (YYYY-MM-DD)."""
     if date:
         df = db.query(
@@ -2015,7 +2027,7 @@ def flows(date: str | None = None):
             """
         )
     if df.empty:
-        return FlowsResponse(price_date=date, rows=[])
+        return FlowsResponse(price_date=date.isoformat() if date else None, rows=[])
     price_date = str(df["price_date"].iloc[0])
     rows = [
         BorderFlowRow(
@@ -3476,7 +3488,6 @@ def prices_storage_ttf():
     - OLS regression coefficients alpha + beta (EUR/MWh per pp of storage deviation).
     - current point + OLS-implied fair value + residual (how far above/below OLS today).
     """
-    _rate_limited()
     import numpy as np
 
     CORR_WINDOW = 90
@@ -3586,7 +3597,6 @@ def spreads_gas_power_passthrough():
     shifted to a coal-marginal or carbon-dominated pricing regime. This quantifies the
     FSS regime transition detected in Phase 71.
     """
-    _rate_limited()
 
     def _compute():
         import numpy as np
@@ -3697,7 +3707,6 @@ def prices_lng_arb():
     wide, US LNG exports flow to EU in sufficient quantity to partially offset the storage
     deficit, explaining why TTF has not spiked as much as pure storage OLS would imply.
     """
-    _rate_limited()
     BREAKEVEN_EUR_MWH = 12.0
 
     df = db.query(
@@ -3770,7 +3779,6 @@ def spreads_regime_conditional_pnl():
     Returns per-zone Sharpe/avg-daily/n by regime, plus portfolio-level aggregates,
     current regime, and current FSS value.
     """
-    _rate_limited()
     result, meta = _frozen("frozen_regime_conditional_pnl", "")
     if not result or not result.get("zones"):
         raise _frozen_unavailable("regime conditional pnl")
@@ -3819,7 +3827,6 @@ def prices_eua_seasonality():
     Returns monthly aggregates computed over all available history and current market metrics
     including 30-day realized volatility vs historical seasonal expectation.
     """
-    _rate_limited()
 
     def _compute():
         import numpy as np
@@ -3921,7 +3928,6 @@ def prices_us_gas_storage():
     sums over rows. The totals and the history are the US-48 row: summing the regions would
     also get min5/max5 wrong, since the regions do not hit their extremes in the same year.
     """
-    _rate_limited()
     latest_df = db.query("""
         SELECT region, week_date::VARCHAR AS week_date, value_bcf, week_change_bcf, yoy_bcf,
                vs_avg5_bcf, vs_avg5_pct, implied_fill_pct,
@@ -4013,7 +4019,6 @@ def prices_fuel_switching_eua():
     Uses pre-computed coal_eur_mwh from spreads_daily (includes EUR/USD FX correction).
     Returns time series from 2021-10 (when EUA data starts) to present.
     """
-    _rate_limited()
     from quant_lib.power.spreads import PRESET_MARKET_DATA
 
     gas, coal = PRESET_MARKET_DATA["gas_ccgt"], PRESET_MARKET_DATA["hard_coal"]
@@ -4075,7 +4080,7 @@ def prices_fuel_switching_eua():
 
 
 @app.get("/api/generation/map", response_model=GenMapResponse)
-def generation_map(date: str | None = None):
+def generation_map(date: date | None = None):
     """Renewable % and fuel summary per bidding zone. ?date=YYYY-MM-DD for historical days."""
     _fuel_select = (
         "solar AS solar_mw, wind AS wind_mw, hydro AS hydro_mw, "
@@ -5857,7 +5862,6 @@ def spreads_fundamental_model(zone: str = "DE-LU"):
     of the residual (the mean-reversion signal). Available zones: DE-LU, FR, NL,
     IT-NORD, BE.
     """
-    _rate_limited()
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
@@ -5911,7 +5915,6 @@ def spreads_signal_snapshot():
     job from the per-zone OLS fundamental model. Used to show a cross-zone signal dashboard
     without requiring 5 separate API calls.
     """
-    _rate_limited()
     cached, meta = _frozen("frozen_signal_snapshot", "")
     if not cached:
         raise _frozen_unavailable("signal snapshot")
@@ -5928,7 +5931,6 @@ def spreads_fundamental_backtest(zone: str = "DE-LU"):
     hit rate, and max drawdown split between in-sample (trailing 365d, used
     to fit the OLS model) and out-of-sample (all earlier data).
     """
-    _rate_limited()
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
@@ -5967,7 +5969,6 @@ def spreads_wind_price_analysis(zone: str = "DE-LU"):
     low wind (0-5%) is far larger than the linear coefficient implies, which is
     the empirical motivation for nonlinear ML models.
     """
-    _rate_limited()
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
@@ -6000,7 +6001,6 @@ def spreads_nonlinear_model(zone: str = "DE-LU"):
     day). Reports OOS RMSE/MAE/R2 overall and split by wind regime, quantifying whether
     the low-wind convexity the wind-price analysis surfaces is actually capturable.
     """
-    _rate_limited()
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
@@ -6042,7 +6042,6 @@ def spreads_nonlinear_backtest(zone: str = "DE-LU"):
     hit-rate, cumulative P&L and max drawdown for each, plus the low-wind-regime split
     where the nonlinear edge should concentrate.
     """
-    _rate_limited()
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
@@ -6077,7 +6076,6 @@ def spreads_nonlinear_cost_robustness(zone: str = "DE-LU"):
     cumulative P&L across the grid, plus the break-even cost at which the nonlinear edge over
     linear disappears. The P&L is a signal-quality proxy, not a return a desk could earn.
     """
-    _rate_limited()
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
@@ -6110,7 +6108,6 @@ def spreads_nonlinear_edge_by_zone():
     net of a fixed transaction cost, against its mean wind penetration. The thesis predicts
     a positive slope; the fitted line and Pearson correlation say whether it holds.
     """
-    _rate_limited()
     result, meta = _frozen("frozen_nonlinear_edge_by_zone", "")
     if not result:
         raise _frozen_unavailable("nonlinear edge by zone")
@@ -6140,7 +6137,6 @@ def spreads_regime_aware_backtest(zone: str = "DE-LU"):
     rate / cum P&L for all three books, with the Sharpe split into the sub-knot vs normal
     regime, and whether conditioning on the regime recovers the drought loss.
     """
-    _rate_limited()
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
@@ -6180,7 +6176,6 @@ def spreads_enriched_model(zone: str = "DE-LU"):
     coefficients. Nuclear% is excluded: the A69 day-ahead forecast carries only wind/solar,
     so realised nuclear would reintroduce look-ahead.
     """
-    _rate_limited()
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
@@ -6218,7 +6213,6 @@ def spreads_nuclear_wind_interaction(zone: str = "FR"):
     interaction term nuclear_lag1_gw * wind_pct / 100 has a stable positive coefficient and
     is justified by information criteria (mean ΔAIC < -2 across the walk-forward window).
     """
-    _rate_limited()
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
@@ -6254,7 +6248,6 @@ def spreads_gbm_model(zone: str = "DE-LU"):
     (faded residual net of the P44 cost) for each, plus the GBM's gain feature importance
     and a wind partial-dependence curve to read its low-wind behaviour against the hinge.
     """
-    _rate_limited()
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
@@ -6291,7 +6284,6 @@ def spreads_portfolio_backtest():
     Sharpe / drawdown vs the single-zone DE-LU book, and a deflated Sharpe ratio that haircuts
     the OOS Sharpe for the arc's multiple testing.
     """
-    _rate_limited()
     result, meta = _frozen("frozen_portfolio_backtest", "")
     if not result:
         raise _frozen_unavailable("portfolio backtest")
@@ -6336,7 +6328,6 @@ def spreads_residual_mean_reversion():
     diagnostics - OU half-life, the Lo-MacKinlay variance-ratio test, and the variance-scaling
     Hurst exponent - and flags a zone mean-reverting only when all three agree.
     """
-    _rate_limited()
     result, meta = _frozen("frozen_residual_mean_reversion", "")
     if not result or not result.get("zones"):
         raise _frozen_unavailable("residual mean reversion")
@@ -6358,7 +6349,6 @@ def power_cf_map():
     Low wind_cf indicates wind drought - empirically associated with elevated DA prices
     via the fundamental value model (wind_pct coefficient is strongly negative).
     """
-    _rate_limited()
     df = db.query(f"""
         WITH {_CF_LATEST_CTE}
         SELECT
@@ -6500,7 +6490,6 @@ def spreads_holding_period(zone: str = "DE-LU"):
     ``best_k`` is chosen after seeing the results, and the k > 1 Sharpes are overstated: they
     annualise overlapping k-day returns as if the days were independent.
     """
-    _rate_limited()
     zone = zone.upper()
     if zone not in FUNDAMENTAL_ZONES:
         raise HTTPException(status_code=400, detail=f"Zone must be one of {FUNDAMENTAL_ZONES}")
@@ -6541,7 +6530,6 @@ def spreads_signal_posture():
     switch it carried until 2026-12-12 had been retracted in Phase 47. It describes a residual
     and is not a position, since the day-ahead index cannot be held across delivery days.
     """
-    _rate_limited()
     result, meta = _frozen("frozen_signal_posture", "")
     if not result or not result.get("zones"):
         raise _frozen_unavailable("signal posture")
@@ -6569,7 +6557,6 @@ def imbalance_rebap_zscore_correlation():
     correlation series, raw scatter, and a z-score quintile dose-response showing
     mean reBAP per z-score bucket.
     """
-    _rate_limited()
     result, meta = _frozen("frozen_rebap_zscore_correlation", "")
     if not result or result.get("n", 0) < 30:
         raise _frozen_unavailable("rebap zscore correlation")
@@ -6600,7 +6587,6 @@ def spreads_storage_factor_test(zone: str = "DE-LU"):
     Returns AIC verdict, coefficient stability, rolling correlation between storage deviation
     and the baseline enriched residual, and a scatter of the raw relationship.
     """
-    _rate_limited()
     result, meta = _frozen("frozen_storage_factor_test", zone.upper())
     if not result or result.get("n_oos", 0) < 30:
         raise _frozen_unavailable(f"storage factor test ({zone})")
@@ -6637,7 +6623,6 @@ def spreads_load_error_factor_test(zone: str = "DE-LU"):
 
     Returns AIC verdict, coefficient stability, rolling correlation, and scatter.
     """
-    _rate_limited()
     result, meta = _frozen("frozen_load_error_factor_test", zone.upper())
     if not result or result.get("n_oos", 0) < 30:
         raise _frozen_unavailable(f"load error factor test ({zone})")
@@ -6676,7 +6661,6 @@ def spreads_zone_signal_correlations():
     Returns the full correlation matrix, rolling concentration time series, and the top
     pairs ranked by largest full-sample vs current-30d divergence.
     """
-    _rate_limited()
     result, meta = _frozen("frozen_zone_signal_correlations", "")
     if not result or result.get("n_oos", 0) < 30:
         raise _frozen_unavailable("zone signal correlations")
@@ -6722,7 +6706,6 @@ def spreads_price_variance_decomp():
     gas-marginal (IT-NORD) and renewable-marginal (DE-LU) zones visible in the pass-through
     coefficient analysis.
     """
-    _rate_limited()
 
     def _compute():
         from datetime import date as _date
@@ -6822,7 +6805,6 @@ def spreads_congestion_premium():
     The premium widened to 88 EUR/MWh in June 2026 (summer cooling demand spike + spring
     French nuclear maintenance outages).
     """
-    _rate_limited()
 
     def _compute():
         from datetime import date as _date

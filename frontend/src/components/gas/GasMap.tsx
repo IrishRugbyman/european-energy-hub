@@ -1,5 +1,5 @@
 import L, { type Layer, type PathOptions, type LeafletMouseEvent } from 'leaflet'
-import { MapContainer, Pane, useMap } from 'react-leaflet'
+import { MapContainer, Pane, useMap, ZoomControl } from 'react-leaflet'
 import { VectorBasemap } from '@/components/map/VectorBasemap'
 import { useEffect, useRef, type MutableRefObject } from 'react'
 import type { GeoJsonObject, Feature } from 'geojson'
@@ -37,9 +37,11 @@ export function GasMap({ rows, selected, onSelect, colorMode = 'fill', showFlows
       center={[52, 13]}
       zoom={4}
       style={{ height: '100%', width: '100%' }}
-      zoomControl={true}
+      zoomControl={false}
       attributionControl={true}
     >
+      {/* Not top-left: the storage card sits there */}
+      <ZoomControl position="bottomright" />
       {/* Base: terrain + ocean, no country outlines */}
       <VectorBasemap part="base" />
       {/* Choropleth fills - GeoJSON is sole source of country borders */}

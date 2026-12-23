@@ -64,6 +64,7 @@ export interface GasPacePoint {
 
 export interface GasPaceStats {
   country: string
+  season: 'injection' | 'withdrawal'
   current_pct: number | null
   current_date: string
   target_date: string
@@ -97,6 +98,7 @@ export interface CountryPaceRow {
 }
 
 export interface GasPaceCountriesResponse {
+  season: 'injection' | 'withdrawal'
   target_date: string
   rows: CountryPaceRow[]
 }
@@ -249,11 +251,11 @@ export interface NuclearHeatRiskPlant {
   temp_max_c: number | null
   avg5_temp_c: number | null
   anomaly_c: number | null
-  alert_level: 'normal' | 'watch' | 'warning' | 'critical'
+  alert_level: 'normal' | 'watch' | 'warning' | 'critical' | 'unknown'
   days_above_35_last5: number
   peak_fc_temp_c: number | null
   peak_fc_date: string | null
-  fc_alert_level: 'normal' | 'watch' | 'warning' | 'critical'
+  fc_alert_level: 'normal' | 'watch' | 'warning' | 'critical' | 'unknown'
   implied_river_c: number | null
   river_limit_c: number | null // null where the permit was not checked
   summer_limit_c: number | null

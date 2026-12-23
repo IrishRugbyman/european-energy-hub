@@ -64,7 +64,7 @@ SQL aggregations (no model fit) over energy_hub.duckdb through `db.query`.
 4. **Placeholder styles differ**: DuckDB uses `?`, PostgreSQL uses `%s` and `= ANY(%s)` with
    a Python list. Mixing them is the easiest bug to write here.
 5. **`db.query()` returns an empty DataFrame on failure**, including a missing DB file and a
-   missing table (`CatalogException`); it never raises. Every endpoint must handle
+   missing table or column (the latter logged); any other error raises and answers 500. Every endpoint must handle
    `df.empty` explicitly, and choose deliberately between an empty-but-valid body (a normal
    state on a fresh machine) and an explicit `HTTPException(404)` (as `/api/island/{zone}`
    does for a zone that is not an island).
@@ -156,7 +156,8 @@ Editing a model means editing that repo, then running a refresh.
 
 ## Middleware and serving
 
-- slowapi limiter, 120/minute per IP, 429 JSON body.
+- `app/ratelimit.py`: 300 requests a minute per visitor on `/api`, 60 on `/api/pricing`, 429 JSON body. The
+  visitor is `CF-Connecting-IP`, believed only when nginx saw a Cloudflare address. Off in tests (conftest).
 - GZip above 1024 bytes.
 - CORS is an explicit allow-list: `https://energy.lbzgiu.xyz` + `http://localhost:5173`,
   GET only.

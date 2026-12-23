@@ -153,14 +153,17 @@ def test_pricing_arguments_reach_binary_in_order(client, monkeypatch, tmp_path):
     assert argv[0] == "merton" and argv[6] == "0.7" and argv[-1] == "1000"
 
 
-def test_pricing_crack_calibrate_failure_returns_500(client, monkeypatch, tmp_path):
+def test_pricing_crack_calibrate_failure_logs_the_cause_and_hides_it(
+    client, monkeypatch, tmp_path, caplog
+):
     cli = tmp_path / "cli.py"
     cli.write_text("import sys; sys.stderr.write('boom'); sys.exit(2)\n")
     monkeypatch.setattr(pricing, "_CRACK_CLI", cli)
     monkeypatch.setattr(pricing, "_CRACK_VENV_PY", tmp_path / "nopython")
     r = client.get("/api/pricing/crack/calibrate")
     assert r.status_code == 500
-    assert "boom" in r.json()["detail"]
+    assert "boom" not in r.text
+    assert "boom" in caplog.text
 
 
 def test_pricing_crack_calibrate_timeout_returns_504(client, monkeypatch, tmp_path):

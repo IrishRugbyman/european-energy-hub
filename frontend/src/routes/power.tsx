@@ -420,7 +420,7 @@ function MapDashboard() {
   return (
     <div className="relative h-full flex">
       {/* Top-right controls */}
-      <div className="absolute top-3 right-3 z-[1000] flex flex-col gap-1.5 items-end">
+      <div className="absolute top-16 sm:top-3 right-3 z-[1000] flex flex-col gap-1.5 items-end">
         {/* Interconnections toggle + mode sub-toggle */}
         <div className="flex items-center gap-1">
           <button
@@ -507,7 +507,20 @@ function MapDashboard() {
         )}
 
         {/* Metric selector */}
-        <div className="bg-card/90 backdrop-blur border border-border rounded shadow flex flex-col gap-0.5 p-1">
+        <select
+          aria-label="Map metric"
+          value={metric}
+          onChange={(e) => setMetric(e.target.value as MapMetric)}
+          className="sm:hidden px-2 py-1.5 rounded border border-border bg-card/90 text-foreground text-xs backdrop-blur shadow"
+        >
+          <optgroup label="Prices">
+            {PRICE_METRICS.map((m) => <option key={m} value={m}>{METRIC_CONFIG[m].label}</option>)}
+          </optgroup>
+          <optgroup label="Generation">
+            {GEN_METRICS.map((m) => <option key={m} value={m}>{METRIC_CONFIG[m].label}</option>)}
+          </optgroup>
+        </select>
+        <div className="hidden sm:flex bg-card/90 backdrop-blur border border-border rounded shadow flex-col gap-0.5 p-1">
           <p className="text-muted-foreground text-[10px] px-1 pb-0.5">Prices</p>
           {PRICE_METRICS.map((m) => (
             <MetricBtn key={m} m={m} active={metric} label={METRIC_CONFIG[m].label} onChange={setMetric} />
@@ -521,7 +534,7 @@ function MapDashboard() {
       </div>
 
       {/* Top-center stat strip - shows the single most relevant EU aggregate for the active metric */}
-      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-4 px-4 py-2 rounded-lg bg-card/90 backdrop-blur border border-border shadow-lg text-sm pointer-events-none [&_.clickable]:pointer-events-auto">
+      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-4 px-4 py-2 max-w-[calc(100vw-1.5rem)] whitespace-nowrap rounded-lg bg-card/90 backdrop-blur border border-border shadow-lg text-sm pointer-events-none [&_.clickable]:pointer-events-auto">
         {powerLoading ? (
           <span className="text-muted-foreground text-xs">Loading...</span>
         ) : powerError ? (
@@ -533,7 +546,7 @@ function MapDashboard() {
             )}
             {isPriceMetric(metric) && congestionHotspot != null && (
               <button
-                className="clickable flex items-baseline gap-1 hover:opacity-80 transition-opacity cursor-pointer"
+                className="clickable hidden sm:flex items-baseline gap-1 hover:opacity-80 transition-opacity cursor-pointer"
                 onClick={() => handleSelectZone(congestionHotspot.zone)}
                 title={`${congestionHotspot.zone} vs reference ${congestionHotspot.ref}: ${congestionHotspot.spread > 0 ? '+' : ''}${congestionHotspot.spread} EUR/MWh. Click to open zone panel.`}
               >

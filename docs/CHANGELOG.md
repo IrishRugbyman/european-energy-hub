@@ -1,5 +1,26 @@
 # Energy Hub Changelog
 
+## 2026-12-23 - Visible bugs and API protection
+
+- `/gas`: the storage pace card has a winter mode (November to March): net flow against the 5-year average for the date, no verdict
+  or projection towards the 1 November target. In winter it used to compare a net rate with a gross injection norm and show a line
+  running to an empty store. The norm (`storage_injection_seasonal`) is now net of withdrawal: EU on 21 December -4366 GWh/d,
+  previously +609. It changes at the first refresh after this version. The card no longer covers the zoom buttons.
+- `/gas` country panel: "Working gas 0 TWh" was the capacity divided by 1000 once too often. Germany now reads "Capacity 247 TWh".
+- `/spreads`: the browser still used a gas emission factor of 0.364 where the backend has used 0.371 since 2026-12-11, so one page
+  gave two clean spark spreads (6.6 and 6.0). Now one module, `lib/spreadCosts.ts`, tested against a served row. A panel whose
+  request fails says so; it used to disappear or keep only its title.
+- `/track-record`: opens on the headline blend, not the naive baseline, with three buttons and a list instead of about 40 buttons.
+  Trial models the page does not describe are left out, and the ledger says how many.
+- `/generation`: in season, a failed temperature fetch reads "No reading"; it used to read "Normal".
+- `/gas` and `/power` on a phone: the top strip and the buttons no longer overlap; the map metric on `/power` is a list.
+- Rate limit enforced (`app/ratelimit.py`): 300 requests a minute per visitor on `/api`, 60 on `/api/pricing`. The slowapi decorators
+  never took effect: 140 requests in a row all passed. `slowapi` is replaced by `limits`.
+- `db.query` retries only a locked file and raises any real error. It used to retry everything for 2.6 s and answer 200 with no rows.
+  A bad `date` now gets a 422. Cached results are dropped when a new snapshot arrives.
+- Crack auto-calibration works again (it imported a project archived on 2026-12-10), and a failure no longer sends its traceback.
+- `maplibre-gl` 4.7 to 5.24.2, plus `seroval` and `es-toolkit`: `npm audit --omit=dev` went from two critical advisories and one high to none.
+
 ## 2026-12-20 - The nuclear heat panel shows EDF's cuts first
 
 - `/generation`: the panel opens with the reactors EDF holds below capacity for environmental reasons, in force or announced for

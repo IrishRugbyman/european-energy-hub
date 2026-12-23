@@ -15,6 +15,7 @@ monkeypatch them.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import subprocess
 import threading
@@ -24,6 +25,8 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .project_paths import quant_project_dir
+
+logger = logging.getLogger("uvicorn.error")
 
 router = APIRouter(prefix="/api/pricing")
 
@@ -35,9 +38,9 @@ BINARY_TIMEOUT_S = 15
 CALIBRATE_TIMEOUT_S = 30
 
 #: Pricer subprocesses allowed at once. The box has 8 shared vCPUs and one uvicorn
-#: process serving the whole hub; a Monte Carlo request can hold a core for 15 s, and the
-#: app's slowapi limiter is not wired, so this is the only thing between a public form and
-#: a pegged CPU. A request that cannot get a slot within BUSY_WAIT_S gets a 503.
+#: process serving the whole hub, and a Monte Carlo request can hold a core for 15 s. The rate
+#: limit (ratelimit.py) counts requests, not CPU time, so this is what keeps a public form from
+#: pegging the box. A request that cannot get a slot within BUSY_WAIT_S gets a 503.
 MAX_CONCURRENT_RUNS = 2
 BUSY_WAIT_S = 5.0
 _slots = threading.BoundedSemaphore(MAX_CONCURRENT_RUNS)
@@ -460,9 +463,9 @@ def _calibrate_crack(window: int = 252) -> dict:
     finally:
         _slots.release()
     if result.returncode != 0:
-        raise HTTPException(
-            status_code=500, detail=f"Calibration failed: {result.stderr or result.stdout}"
-        )
+        # The traceback names server paths: it goes to the log, never to the visitor.
+        logger.error("crack calibration failed: %s", result.stderr or result.stdout)
+        raise HTTPException(status_code=500, detail="Calibration failed on the server.")
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError as exc:

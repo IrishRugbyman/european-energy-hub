@@ -14,6 +14,7 @@ import {
   fanRows,
   fmtEvalue,
   fmtP,
+  groupLatest,
   hourLabels,
   importanceBars,
   liveLabel,
@@ -28,6 +29,19 @@ import {
   waterfall,
   waterfallDomain,
 } from './trackRecord'
+
+describe('groupLatest', () => {
+  const m = (...ids: string[]) => ids.map((model) => ({ model }))
+  it('puts the headline first, then the challenger and the baseline', () => {
+    const g = groupLatest(m('naive_d1', 'fund_wx', 'blend_wx2_hb', 'blend_wx_hb'))
+    expect(g.featured).toEqual(m('blend_wx_hb', 'blend_wx2_hb', 'naive_d1'))
+    expect(g.others).toEqual(m('fund_wx'))
+  })
+  it('leaves out trials the page does not describe', () => {
+    const g = groupLatest(m('pfn_nbc', 'blend_pfs_hb', 'naive_d1'))
+    expect([...g.featured, ...g.others]).toEqual(m('naive_d1'))
+  })
+})
 
 const live = (model: string, o: Partial<TrackRecordLive> = {}): TrackRecordLive => ({
   model,

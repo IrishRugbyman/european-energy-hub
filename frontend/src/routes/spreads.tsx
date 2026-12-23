@@ -22,6 +22,8 @@ import {
 import { api, type SpreadsDailyPoint, type MultiZoneSpreadRow, type ZoneCorrelationRow, type CongestionRow, type FundamentalPoint, type FundamentalCoefficients, type SignalSnapshotRow, type RollingCoefPoint, type WindPriceBin, type WindPriceAnalysisResponse, type BacktestEquityPoint, type NonlinearBacktestEquityPoint, type CostSweepPoint, type EdgeByZoneRow, type RegimeAwareEquityPoint, type RegimeBookStats, type ZonePostureRow, type SignalPostureResponse, type StorageFactorTestResponse, type LoadErrorFactorTestResponse, type ZoneSignalCorrelationResponse, type RegimeConditionalResponse, type GasPowerPassThroughResponse, type PassThroughZone, type PriceVarianceDecompResponse, type PriceVarianceZoneRow, type CongestionPremiumResponse, type CongestionPremiumRow, type ReMeritOrderResponse, type ReMeritOrderZone, type ReMeritOrderBin, type NegPriceAnnualZone, type NegPriceAnnualYear, type ZoneDispersionMonth, type PeakOffpeakPoint, type HydroBalanceCountry, type HydroBalancePoint } from '@/lib/api'
 import { StaleBanner } from '@/components/StaleBanner'
 import { FrozenStamp } from '@/components/FrozenStamp'
+import { PanelError } from '@/components/PanelError'
+import { computeFuelCosts, euaSwitchThreshold, GAS_EF } from '@/lib/spreadCosts'
 import { cutoffDate, latestNonNull, type DateWindow } from '@/lib/utils'
 
 export const Route = createFileRoute('/spreads')({
@@ -474,7 +476,7 @@ type CouplingView = 'pairs' | 'zones'
 function ZoneDecouplingSection() {
   const [view, setView] = useState<CouplingView>('pairs')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['power-correlations'],
     queryFn: api.powerCorrelations,
     staleTime: 6 * 60 * 60 * 1000,
@@ -504,6 +506,7 @@ function ZoneDecouplingSection() {
       .sort((a, b) => b.avg - a.avg)
   }, [data])
 
+  if (error && !data) return <PanelError title="Zone Market Coupling - 30 day" error={error} />
   if (isLoading) return null
   if (!data?.rows.length) return null
 
@@ -614,7 +617,7 @@ function congestionColor(pct: number | null): string {
 }
 
 function CongestionRankingSection() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['power-congestion'],
     queryFn: api.powerCongestion,
     staleTime: 60 * 60 * 1000,
@@ -625,6 +628,7 @@ function CongestionRankingSection() {
     return [...rows].sort((a, b) => (b.utilization_pct ?? 0) - (a.utilization_pct ?? 0))
   }, [data])
 
+  if (error && !data) return <PanelError title="NTC utilization ranking" error={error} />
   if (isLoading || sorted.length === 0) return null
   const maxUtil = Math.max(...sorted.map((r) => r.utilization_pct ?? 0), 1)
 
@@ -665,7 +669,7 @@ function CongestionRankingSection() {
 function MultiZoneSection({ window: w }: { window: Window }) {
   const [spreadKey, setSpreadKey] = useState<SpreadKey>('css')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['spreads-zones'],
     queryFn: api.spreadsZones,
     staleTime: 15 * 60 * 1000,
@@ -674,6 +678,7 @@ function MultiZoneSection({ window: w }: { window: Window }) {
   const rows = data?.rows ?? []
   const zones = data?.zones ?? []
 
+  if (error && !data) return <PanelError title="Multi-Zone Comparison" error={error} />
   if (isLoading) return <p className="text-muted-foreground text-sm">Loading zone data...</p>
   if (!rows.length) return null
 
@@ -721,14 +726,6 @@ function MultiZoneSection({ window: w }: { window: Window }) {
       <ZoneSpreadYoYChart rows={rows} zones={zones} spreadKey={spreadKey} />
     </div>
   )
-}
-
-// EUA fuel-switch breakeven:
-// FSS = 0 when EUA = (TTF/η_gas - coal/η_coal) / (EF_coal - EF_gas)
-// EF_coal=0.96, EF_gas=0.364, η_gas=0.49, η_coal=0.36
-function euaSwitchThreshold(ttf: number | null, coalEurMwh: number | null): number | null {
-  if (ttf == null || coalEurMwh == null) return null
-  return (ttf / 0.49 - coalEurMwh / 0.36) / (0.96 - 0.364)
 }
 
 function FuelSwitchContext({ rows }: { rows: SpreadsDailyPoint[] }) {
@@ -792,22 +789,6 @@ function FuelSwitchContext({ rows }: { rows: SpreadsDailyPoint[] }) {
 }
 
 // --- Fuel cost decomposition ---
-// Constants (identical to spread_options and market-data transforms)
-const GAS_EFF = 0.49       // CCGT thermal efficiency
-const GAS_EF = 0.364       // tCO2/MWh_el at 49% eff (0.202 tCO2/MWh_th / eff)
-const COAL_EFF = 0.36      // supercritical coal efficiency
-const COAL_EF = 0.96       // tCO2/MWh_el at 36% eff
-
-function computeFuelCosts(r: SpreadsDailyPoint) {
-  const gasFC = r.ttf != null ? r.ttf / GAS_EFF : null
-  const gasCO2 = r.eua != null ? r.eua * GAS_EF : null
-  const coalFC = r.coal_eur_mwh != null ? r.coal_eur_mwh / COAL_EFF : null
-  const coalCO2 = r.eua != null ? r.eua * COAL_EF : null
-  const ccgtMC = gasFC != null && gasCO2 != null ? gasFC + gasCO2 : null
-  const coalMC = coalFC != null && coalCO2 != null ? coalFC + coalCO2 : null
-  return { gasFC, gasCO2, coalFC, coalCO2, ccgtMC, coalMC }
-}
-
 function FuelCostDecompositionChart({ rows, window: w }: { rows: SpreadsDailyPoint[]; window: Window }) {
   const cutoff = cutoffDate(w)
   const filtered = cutoff ? rows.filter((r) => r.price_date >= cutoff) : rows
@@ -862,7 +843,7 @@ function FuelCostDecompositionChart({ rows, window: w }: { rows: SpreadsDailyPoi
 
       <p className="text-xs text-muted-foreground mb-3">
         {mode === 'mc'
-          ? 'CCGT marginal cost = TTF / 49% + EUA × 0.364. Coal MC = API2 / 36% + EUA × 0.96. CSS = power − CCGT MC; CDS = power − coal MC.'
+          ? `CCGT marginal cost = TTF / 49% + EUA × ${GAS_EF.toFixed(3)}. Coal MC = API2 / 36% + EUA × 0.96. CSS = power − CCGT MC; CDS = power − coal MC.`
           : 'Each marginal cost split into fuel (TTF or coal) and carbon (EUA) components. Carbon cost has grown from ~5 EUR/MWh (2019) to ~25-30 EUR/MWh (2023-24).'}
       </p>
 
@@ -1700,7 +1681,7 @@ function WindPriceAnalysisChart({
 function FundamentalModelSection({ window: w }: { window: DateWindow }) {
   const [zone, setZone] = useState<FundZone>('DE-LU')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['fundamental-model', zone],
     queryFn: () => api.spreadsFundamentalModel(zone),
     staleTime: 30 * 60 * 1000,
@@ -1762,6 +1743,7 @@ function FundamentalModelSection({ window: w }: { window: DateWindow }) {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="signal" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Computing model...</p>}
+      {!data && <PanelError error={error} />}
 
       {cur && coef && (
         <div className="space-y-4">
@@ -1875,7 +1857,7 @@ function FundamentalModelSection({ window: w }: { window: DateWindow }) {
 function NonlinearModelSection() {
   const [zone, setZone] = useState<FundZone>('DE-LU')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['nonlinear-model', zone],
     queryFn: () => api.spreadsNonlinearModel(zone),
     staleTime: 60 * 60 * 1000,
@@ -1918,6 +1900,7 @@ function NonlinearModelSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward comparison...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -2003,7 +1986,7 @@ function NonlinearModelSection() {
 function GbmModelSection() {
   const [zone, setZone] = useState<FundZone>('DE-LU')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['gbm-model', zone],
     queryFn: () => api.spreadsGbmModel(zone),
     staleTime: 60 * 60 * 1000,
@@ -2050,6 +2033,7 @@ function GbmModelSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Refitting walk-forward LightGBM...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -2134,7 +2118,7 @@ function GbmModelSection() {
 function EnrichedModelSection() {
   const [zone, setZone] = useState<FundZone>('DE-LU')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['enriched-model', zone],
     queryFn: () => api.spreadsEnrichedModel(zone),
     staleTime: 60 * 60 * 1000,
@@ -2174,6 +2158,7 @@ function EnrichedModelSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward comparison...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -2253,7 +2238,7 @@ function EnrichedModelSection() {
 function NuclearWindInteractionSection() {
   const [zone, setZone] = useState<FundZone>('FR')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['nuclear-wind-interaction', zone],
     queryFn: () => api.spreadsNuclearWindInteraction(zone),
     staleTime: 60 * 60 * 1000,
@@ -2314,6 +2299,7 @@ function NuclearWindInteractionSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward comparison...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -2415,7 +2401,7 @@ function NuclearWindInteractionSection() {
 function NonlinearBacktestSection() {
   const [zone, setZone] = useState<FundZone>('DE-LU')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['nonlinear-backtest', zone],
     queryFn: () => api.spreadsNonlinearBacktest(zone),
     staleTime: 60 * 60 * 1000,
@@ -2453,6 +2439,7 @@ function NonlinearBacktestSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward backtest...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -2606,7 +2593,7 @@ function NonlinearBacktestEquityChart({ equity }: { equity: NonlinearBacktestEqu
 function NonlinearCostRobustnessSection() {
   const [zone, setZone] = useState<FundZone>('DE-LU')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['nonlinear-cost-robustness', zone],
     queryFn: () => api.spreadsNonlinearCostRobustness(zone),
     staleTime: 60 * 60 * 1000,
@@ -2647,6 +2634,7 @@ function NonlinearCostRobustnessSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Sweeping transaction costs...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -2800,7 +2788,7 @@ function NonlinearCostSweepChart({ sweep }: { sweep: CostSweepPoint[] }) {
 }
 
 function NonlinearEdgeByZoneSection() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['nonlinear-edge-by-zone'],
     queryFn: () => api.spreadsNonlinearEdgeByZone(),
     staleTime: 60 * 60 * 1000,
@@ -2831,6 +2819,7 @@ function NonlinearEdgeByZoneSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running cross-zone backtest...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -3001,7 +2990,7 @@ function NonlinearEdgeScatter({ data }: { data: (EdgeByZoneRow & { fit: number |
 function RegimeAwareSection() {
   const [zone, setZone] = useState<FundZone>('DE-LU')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['regime-aware-backtest', zone],
     queryFn: () => api.spreadsRegimeAwareBacktest(zone),
     staleTime: 60 * 60 * 1000,
@@ -3044,6 +3033,7 @@ function RegimeAwareSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward backtest...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -3152,7 +3142,7 @@ function RegimeAwareEquityChart({ equity }: { equity: RegimeAwareEquityPoint[] }
 }
 
 function ResidualMeanReversionSection() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['residual-mean-reversion'],
     queryFn: () => api.spreadsResidualMeanReversion(),
     staleTime: 60 * 60 * 1000,
@@ -3173,6 +3163,7 @@ function ResidualMeanReversionSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Testing the residual for mean-reversion...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-3">
@@ -3226,7 +3217,7 @@ function ResidualMeanReversionSection() {
 
 function HoldingPeriodSection() {
   const [zone, setZone] = useState('DE-LU')
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['holding-period', zone],
     queryFn: () => api.spreadsHoldingPeriod(zone),
     staleTime: 60 * 60 * 1000,
@@ -3279,6 +3270,7 @@ function HoldingPeriodSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running holding period sweep...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -3389,7 +3381,7 @@ function HoldingPeriodSection() {
 }
 
 function SignalPostureSection() {
-  const { data, isLoading } = useQuery<SignalPostureResponse>({
+  const { data, isLoading, error } = useQuery<SignalPostureResponse>({
     queryKey: ['signal-posture'],
     queryFn: api.spreadsSignalPosture,
     staleTime: 5 * 60 * 1000,
@@ -3410,6 +3402,7 @@ function SignalPostureSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="signal" />
 
       {isLoading && <p className="text-xs text-muted-foreground">Loading readings...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <>
@@ -3471,7 +3464,7 @@ function SignalPostureSection() {
 }
 
 function PortfolioSection() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['portfolio-backtest'],
     queryFn: () => api.spreadsPortfolioBacktest(),
     staleTime: 60 * 60 * 1000,
@@ -3500,6 +3493,7 @@ function PortfolioSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Building cross-zone portfolio...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -3629,7 +3623,7 @@ function PortfolioSection() {
 }
 
 function BacktestSection({ zone }: { zone: string }) {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['fundamental-backtest', zone],
     queryFn: () => api.spreadsFundamentalBacktest(zone),
     staleTime: 60 * 60 * 1000,
@@ -3650,6 +3644,7 @@ function BacktestSection({ zone }: { zone: string }) {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-xs text-muted-foreground">Running backtest...</p>}
+      {!data && <PanelError error={error} />}
 
       {stats && (
         <div className="space-y-4">
@@ -3781,7 +3776,7 @@ function SpreadExplainer() {
         from the sign of the FSS.
       </p>
       <p className="text-muted-foreground/70">
-        Constants: gas eff 49%, gas EF 0.364 tCO2/MWh; coal eff 36%, coal EF 0.96 tCO2/MWh.
+        Constants: gas eff 49%, gas EF {GAS_EF.toFixed(3)} tCO2/MWh; coal eff 36%, coal EF 0.96 tCO2/MWh.
         Power = DE-LU day-ahead base. TTF = front-month EUR/MWh. EUA = ETS front-year.
       </p>
     </div>
@@ -3802,7 +3797,7 @@ function corrCellColor(v: number): string {
 }
 
 function ZoneSignalCorrelationSection() {
-  const { data, isLoading } = useQuery<ZoneSignalCorrelationResponse>({
+  const { data, isLoading, error } = useQuery<ZoneSignalCorrelationResponse>({
     queryKey: ['zone-signal-correlations'],
     queryFn: api.spreadsZoneSignalCorrelations,
     staleTime: 60 * 60 * 1000,
@@ -3833,6 +3828,7 @@ function ZoneSignalCorrelationSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Computing zone signal correlations...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -3982,7 +3978,7 @@ function ZoneSignalCorrelationSection() {
 
 
 function RegimeConditionalPnlSection() {
-  const { data, isLoading } = useQuery<RegimeConditionalResponse>({
+  const { data, isLoading, error } = useQuery<RegimeConditionalResponse>({
     queryKey: ['regime-conditional-pnl'],
     queryFn: api.spreadsRegimeConditionalPnl,
     staleTime: 60 * 60 * 1000,
@@ -4026,6 +4022,7 @@ function RegimeConditionalPnlSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Computing regime-conditional P&L...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -4134,7 +4131,7 @@ function RegimeConditionalPnlSection() {
 
 
 function GasPowerPassThroughSection() {
-  const { data, isLoading } = useQuery<GasPowerPassThroughResponse>({
+  const { data, isLoading, error } = useQuery<GasPowerPassThroughResponse>({
     queryKey: ['gas-power-passthrough'],
     queryFn: api.spreadsGasPowerPassthrough,
     staleTime: 60 * 60 * 1000,
@@ -4166,6 +4163,7 @@ function GasPowerPassThroughSection() {
       </div>
 
       {isLoading && <p className="text-muted-foreground text-xs">Computing rolling OLS...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -4277,7 +4275,7 @@ function GasPowerPassThroughSection() {
 function LoadErrorFactorSection() {
   const [zone, setZone] = useState<FundZone>('DE-LU')
 
-  const { data, isLoading } = useQuery<LoadErrorFactorTestResponse>({
+  const { data, isLoading, error } = useQuery<LoadErrorFactorTestResponse>({
     queryKey: ['load-error-factor-test', zone],
     queryFn: () => api.spreadsLoadErrorFactorTest(zone),
     staleTime: 60 * 60 * 1000,
@@ -4337,6 +4335,7 @@ function LoadErrorFactorSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward factor test...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -4529,7 +4528,7 @@ function LoadErrorFactorSection() {
 function StorageFactorSection() {
   const [zone, setZone] = useState<FundZone>('FR')
 
-  const { data, isLoading } = useQuery<StorageFactorTestResponse>({
+  const { data, isLoading, error } = useQuery<StorageFactorTestResponse>({
     queryKey: ['storage-factor-test', zone],
     queryFn: () => api.spreadsStorageFactorTest(zone),
     staleTime: 60 * 60 * 1000,
@@ -4589,6 +4588,7 @@ function StorageFactorSection() {
       <FrozenStamp asOf={data?.as_of} builtAt={data?.built_at} kind="research" />
 
       {isLoading && <p className="text-muted-foreground text-xs">Running walk-forward factor test...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -4776,7 +4776,7 @@ function StorageFactorSection() {
 
 
 function PriceVarianceDecompSection() {
-  const { data, isLoading } = useQuery<PriceVarianceDecompResponse>({
+  const { data, isLoading, error } = useQuery<PriceVarianceDecompResponse>({
     queryKey: ['spreads-price-variance-decomp'],
     queryFn: api.spreadsPriceVarianceDecomp,
     staleTime: 60 * 60 * 1000,
@@ -4825,6 +4825,7 @@ function PriceVarianceDecompSection() {
       </div>
 
       {isLoading && <p className="text-muted-foreground text-xs">Computing variance decomposition...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && data.zones.length > 0 && (
         <div className="space-y-4">
@@ -4924,7 +4925,7 @@ function PriceVarianceDecompSection() {
 
 
 function CongestionPremiumSection() {
-  const { data, isLoading } = useQuery<CongestionPremiumResponse>({
+  const { data, isLoading, error } = useQuery<CongestionPremiumResponse>({
     queryKey: ['spreads-congestion-premium'],
     queryFn: api.spreadsCongestionPremium,
     staleTime: 60 * 60 * 1000,
@@ -4951,6 +4952,7 @@ function CongestionPremiumSection() {
       </div>
 
       {isLoading && <p className="text-muted-foreground text-xs">Loading congestion data...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && (
         <div className="space-y-4">
@@ -5095,7 +5097,7 @@ function CongestionPremiumSection() {
 
 
 function ReMeritOrderSection() {
-  const { data, isLoading } = useQuery<ReMeritOrderResponse>({
+  const { data, isLoading, error } = useQuery<ReMeritOrderResponse>({
     queryKey: ['spreads-re-merit-order'],
     queryFn: api.spreadsReMeritOrder,
     staleTime: 60 * 60 * 1000,
@@ -5130,6 +5132,7 @@ function ReMeritOrderSection() {
       </div>
 
       {isLoading && <p className="text-muted-foreground text-xs">Loading...</p>}
+      {!data && <PanelError error={error} />}
 
       {data && zones.length > 0 && (
         <div className="space-y-3">
@@ -5272,7 +5275,7 @@ const HYDRO_COUNTRY_NAMES: Record<string, string> = {
 }
 
 function HydroBalanceSection() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['hydro-price-balance'],
     queryFn: api.hydroPriceBalance,
     staleTime: 60 * 60 * 1000,
@@ -5308,6 +5311,7 @@ function HydroBalanceSection() {
     return { pts, line }
   }, [data, selectedCc, sel])
 
+  if (error && !data) return <PanelError title="Hydrological Balance as a Price Fundamental" error={error} />
   if (isLoading) {
     return (
       <div className="bg-card border border-border rounded-lg p-4 mt-4">
@@ -5498,12 +5502,13 @@ function HydroBalanceSection() {
 }
 
 function NegPriceAnnualSection() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['spreads-neg-price-annual'],
     queryFn: api.spreadsNegPriceAnnual,
     staleTime: 60 * 60 * 1000,
   })
 
+  if (error && !data) return <PanelError title="Annual Negative-Price Hours by Zone" error={error} />
   if (isLoading || !data) return null
 
   const zones = data.zones
@@ -5698,12 +5703,13 @@ function NegPriceAnnualSection() {
 }
 
 function ZoneDispersionSection() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['spreads-zone-dispersion'],
     queryFn: api.spreadsZoneDispersion,
     staleTime: 60 * 60 * 1000,
   })
 
+  if (error && !data) return <PanelError title="Cross-Zone Price Dispersion" error={error} />
   if (isLoading || !data) return null
 
   const months = data.months
@@ -5839,12 +5845,13 @@ function ZoneDispersionSection() {
 }
 
 function PeakOffpeakSection() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['spreads-peak-offpeak-trend'],
     queryFn: api.spreadsPeakOffpeakTrend,
     staleTime: 60 * 60 * 1000,
   })
 
+  if (error && !data) return <PanelError title="Peak vs Off-Peak Spread: The EU Duck Curve" error={error} />
   if (isLoading || !data) return null
 
   const zones = data.zones

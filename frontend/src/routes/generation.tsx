@@ -11,7 +11,7 @@ import {
 import { StaleBanner } from '@/components/StaleBanner'
 import { WATER_PALETTE } from '@/lib/scales'
 import { fmt } from '@/lib/utils'
-import { alertInSeason, cutHeadline, cutRows, gw, parisTime, pastAlertText, type CutRow } from '@/lib/heatCuts'
+import { panelInSeason, cutHeadline, cutRows, gw, parisTime, pastAlertText, type CutRow } from '@/lib/heatCuts'
 
 export const Route = createFileRoute('/generation')({
   component: GenerationTrends,
@@ -1398,12 +1398,14 @@ function ZoneHourlyComparisonChart({ rows }: { rows: ZoneHourlyProfileRow[] }) {
 }
 
 const ALERT_COLORS: Record<string, string> = {
+  unknown:  '#94a3b8',
   critical: '#ef4444',
   warning:  '#f97316',
   watch:    '#eab308',
   normal:   '#22c55e',
 }
 const ALERT_LABELS: Record<string, string> = {
+  unknown:  'No reading',
   critical: 'Critical',
   warning:  'Warning',
   watch:    'Watch',
@@ -1442,7 +1444,7 @@ function HeatCutsSection({ data }: { data: NuclearHeatRiskResponse }) {
   const cutPlants = new Set(
     cuts.filter((c) => new Date(c.start_ts) <= now && new Date(c.end_ts) > now).map((c) => c.plant_code),
   )
-  const inSeason = plants.some((p) => alertInSeason(p.obs_date))
+  const inSeason = panelInSeason(plants.map((p) => p.obs_date), now)
 
   // Hottest plant per water body and day
   const waters = Object.keys(WATER_PALETTE).filter((w) => plants.some((p) => p.river === w))
@@ -1602,7 +1604,7 @@ function HeatPlantCard({ p, cut, inSeason }: { p: NuclearHeatRiskPlant; cut: boo
         {p.peak_fc_temp_c != null && (
           <div>
             Next 10 days: air up to {p.peak_fc_temp_c.toFixed(1)}°C{p.peak_fc_date && ` on ${p.peak_fc_date}`}
-            {inSeason && p.fc_alert_level !== 'normal' && (
+            {inSeason && p.fc_alert_level !== 'normal' && p.fc_alert_level !== 'unknown' && (
               <span style={{ color: ALERT_COLORS[p.fc_alert_level] }}> ({ALERT_LABELS[p.fc_alert_level].toLowerCase()})</span>
             )}
           </div>

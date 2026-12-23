@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { NuclearHeatCut } from '@/lib/api'
-import { alertInSeason, cutBadge, cutHeadline, cutNow, cutRows, parisTime, pastAlertText, unitLabel } from './heatCuts'
+import { alertInSeason, panelInSeason, cutBadge, cutHeadline, cutNow, cutRows, parisTime, pastAlertText, unitLabel } from './heatCuts'
 
 const NOW = new Date('2027-07-14T14:00:00Z')
 const cut = (o: Partial<NuclearHeatCut>): NuclearHeatCut => ({
@@ -15,6 +15,15 @@ const cut = (o: Partial<NuclearHeatCut>): NuclearHeatCut => ({
 })
 const bugey = cut({ notice_id: 'b', plant_code: 'BUGEY', unit_name: 'BUGEY 3', available_mw: 180, nominal_mw: 910 })
 const later = cut({ notice_id: 'c', plant_code: 'SAINT_ALBAN', unit_name: 'ST ALBAN 2', start_ts: '2027-07-15T13:00:00Z', nominal_mw: 1335 })
+
+describe('panelInSeason', () => {
+  const july = new Date('2027-07-10T12:00:00Z')
+  it('uses the readings, and the date when no plant has one', () => {
+    expect(panelInSeason(['2027-10-01', null], july)).toBe(false)
+    expect(panelInSeason([null, null], july)).toBe(true)
+    expect(panelInSeason([null], new Date('2027-12-10T12:00:00Z'))).toBe(false)
+  })
+})
 
 describe('cutNow', () => {
   it('adds the units in force, largest plant first, and leaves out what has not started or is over', () => {

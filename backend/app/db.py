@@ -11,6 +11,7 @@ thread last connected, we reopen to pick up the new snapshot.
 from __future__ import annotations
 
 import contextlib
+import logging
 import threading
 import time
 from pathlib import Path
@@ -19,6 +20,8 @@ import duckdb
 import pandas as pd
 
 from .project_paths import energy_db_path
+
+logger = logging.getLogger("uvicorn.error")
 
 _local = threading.local()
 
@@ -30,6 +33,12 @@ def _ts_mtime(path: Path) -> float:
         return ts_path.stat().st_mtime
     except FileNotFoundError:
         return 0.0
+
+
+def snapshot_id() -> tuple[str, float]:
+    """Identify the snapshot being served: its path and the time it was swapped in."""
+    path = energy_db_path()
+    return str(path), _ts_mtime(path)
 
 
 def _get_conn(path: Path) -> duckdb.DuckDBPyConnection:
@@ -62,7 +71,9 @@ def query(
 ) -> pd.DataFrame:
     """Run a read-only query, returning an empty frame if the DB or table is missing.
 
-    Retries while the refresh job is swapping the snapshot file. Never raises.
+    Retries while the refresh job is swapping the snapshot file. A column the snapshot lacks (code
+    deployed before the next refresh) is logged and reads as empty. Any other error is raised after
+    one retry on a fresh connection, so a broken query answers 500 and never looks like "no data".
     """
     path = db if db is not None else energy_db_path()
     if not path.exists():
@@ -77,13 +88,16 @@ def query(
             # Refresh may be replacing the file - drop the stale connection and retry.
             _reset_local_conn()
             if attempt == retries - 1:
+                logger.exception("snapshot %s unreadable after %d attempts", path, retries)
                 return pd.DataFrame()
             time.sleep(0.2)
+        except duckdb.BinderException:
+            logger.exception("query does not fit the snapshot: %s", " ".join(sql.split())[:300])
+            return pd.DataFrame()
         except Exception:
             _reset_local_conn()
-            if attempt == retries - 1:
-                return pd.DataFrame()
-            time.sleep(0.1)
+            if attempt >= 1:
+                raise
     return pd.DataFrame()
 
 

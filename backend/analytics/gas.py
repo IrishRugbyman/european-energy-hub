@@ -119,7 +119,7 @@ def build_storage_tables() -> dict[str, pd.DataFrame]:
         'storage_history': long-format daily series per country + EU,
         'storage_seasonal': 5-year DOY fill% band per country + EU,
         'storage_latest': one row per country + EU with derived stats,
-        'storage_injection_seasonal': 5-year DOY injection-rate band per country + EU,
+        'storage_injection_seasonal': 5-year DOY net-flow band per country + EU,
     }
     """
     conn = get_read_conn()
@@ -222,10 +222,10 @@ def _build_seasonal(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _build_injection_seasonal(df: pd.DataFrame) -> pd.DataFrame:
-    """5-year DOY injection-rate band per country.
+    """5-year DOY band of the net flow into storage (injection minus withdrawal) per country.
 
-    Uses the 5 most recent complete calendar years (same as _build_seasonal).
-    Only includes days where injection > 0 (i.e., injection season; winter withdrawal is excluded).
+    Uses the 5 most recent complete calendar years (same as _build_seasonal). Net, because the
+    page compares it with a net rate: negative in the withdrawal season.
     Returns (country, doy, avg_gwh_d, p25_gwh_d, p75_gwh_d).
     """
     df = df.copy()
@@ -243,14 +243,14 @@ def _build_injection_seasonal(df: pd.DataFrame) -> pd.DataFrame:
         return pd.DataFrame(columns=["country", "doy", "avg_gwh_d", "p25_gwh_d", "p75_gwh_d"])
 
     band_df = df[df["year"].isin(complete_years)].copy()
-    # Include all days (injection=0 during withdrawal season is valid data)
-    band_df = band_df.dropna(subset=["injection"])
+    band_df = band_df.dropna(subset=["injection", "withdrawal"])
+    band_df["net"] = band_df["injection"] - band_df["withdrawal"]
 
     if band_df.empty:
         return pd.DataFrame(columns=["country", "doy", "avg_gwh_d", "p25_gwh_d", "p75_gwh_d"])
 
     seasonal = (
-        band_df.groupby(["country", "doy"])["injection"]
+        band_df.groupby(["country", "doy"])["net"]
         .agg(
             avg_gwh_d="mean",
             p25_gwh_d=lambda x: x.quantile(0.25),

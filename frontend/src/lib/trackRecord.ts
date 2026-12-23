@@ -118,6 +118,23 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
   },
 }
 
+export const HEADLINE_MODEL = 'blend_wx_hb'
+/** One click away on the latest-forecast card; every other described model is in a list. */
+const FEATURED_MODELS = [HEADLINE_MODEL, 'blend_wx2_hb', 'naive_d1']
+
+/** Models this page describes; the others are trials (see groupLatest). */
+export const isDescribed = (m: { model: string }): boolean => m.model in MODEL_INFO
+
+/** Split the latest forecasts into the featured ones, headline first, and the rest. Models this page
+ *  does not describe are trials: they stay off it (the TabPFN ones also need a licence notice). */
+export function groupLatest<T extends { model: string }>(models: T[]): { featured: T[]; others: T[] } {
+  const known = models.filter(isDescribed)
+  return {
+    featured: FEATURED_MODELS.flatMap((id) => known.filter((m) => m.model === id)),
+    others: known.filter((m) => !FEATURED_MODELS.includes(m.model)),
+  }
+}
+
 export const modelLabel = (m: string): string => MODEL_INFO[m]?.label ?? m
 
 /** Fixed series colours per model (data colours, same hues as the Tools pages). */

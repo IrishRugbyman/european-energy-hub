@@ -71,7 +71,7 @@ def test_gas_country_pace(client):
     assert pace["target_pct"] == 90.0
     assert pace["days_to_target"] > 0
     assert pace["current_rate_gwh_per_day"] is not None
-    assert isinstance(pace["on_track"], bool)
+    assert (pace["on_track"] is None) == (pace["season"] == "withdrawal")
 
 
 def test_power_map(client):
@@ -488,7 +488,8 @@ def test_gas_pace(client):
     actual = [h for h in eu["history"] if h["full_pct"] is not None]
     projected = [h for h in eu["history"] if h["projected"] is not None]
     assert len(actual) > 0
-    assert len(projected) > 0
+    # The seeded data ends today, so the season is that of the day the suite runs
+    assert bool(projected) == (eu["season"] == "injection")
 
 
 def test_gas_pace_countries(client):

@@ -94,7 +94,7 @@ PostgreSQL market_data  ──►  refresh.py (twice daily)  ──►  energy_h
 | Layer | Technology |
 |---|---|
 | Frontend | React 19, Vite 8, TypeScript, TanStack Router + Query, Leaflet, recharts, Tailwind v4 |
-| Backend | FastAPI, DuckDB 1.5, pandas, LightGBM, slowapi (rate limiting) |
+| Backend | FastAPI, DuckDB 1.5, pandas, LightGBM, limits (rate limiting) |
 | Pipeline | Python 3.12, psycopg2, quant-lib (OU/VR/Hurst diagnostics, block bootstrap) |
 | Deployment | systemd (energy-api.service + energy-refresh.timer), nginx, certbot, Cloudflare |
 

@@ -178,9 +178,15 @@ _COMMON_PARAMS = "daily=temperature_2m_max&timezone=Europe/Paris"
 
 
 def _alert(river_c: float | None, month: int) -> str:
-    """Map implied river temperature to alert level; returns 'normal' outside May-Sep."""
-    if river_c is None or month not in SUMMER_MONTHS:
+    """Map implied river temperature to alert level.
+
+    'normal' outside May-Sep; 'unknown' in season without a temperature, because a failed fetch
+    must never read as a safe river.
+    """
+    if month not in SUMMER_MONTHS:
         return "normal"
+    if river_c is None:
+        return "unknown"
     for thr, level in RIVER_THRESHOLDS:
         if river_c >= thr:
             return level

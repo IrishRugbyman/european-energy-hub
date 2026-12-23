@@ -119,6 +119,13 @@ export function alertInSeason(obsDate: string | null): boolean {
   return m >= 5 && m <= 9
 }
 
+/** Season of the whole panel. With no reading at any plant, today's date decides, so a failed fetch
+ *  in July does not read "Off until May". */
+export function panelInSeason(obsDates: (string | null)[], now: Date): boolean {
+  const read = obsDates.filter((d) => d !== null)
+  return read.length > 0 ? read.some(alertInSeason) : alertInSeason(now.toISOString())
+}
+
 /** How the alert did at one plant in past summers. */
 export function pastAlertText(p: Pick<NuclearHeatRiskPlant, 'n_cut' | 'n_alert' | 'n_hit'>): string | null {
   if (p.n_cut === null || p.n_alert === null || p.n_hit === null) return null

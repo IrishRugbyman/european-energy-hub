@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -102,6 +104,8 @@ class GasPacePoint(BaseModel):
 
 class GasPaceStats(BaseModel):
     country: str
+    # Nov-Mar is 'withdrawal': no verdict against the 1 Nov target and no projection
+    season: Literal["injection", "withdrawal"]
     current_pct: float | None
     current_date: str
     target_date: str
@@ -135,6 +139,7 @@ class CountryPaceRow(BaseModel):
 
 
 class GasPaceCountriesResponse(BaseModel):
+    season: Literal["injection", "withdrawal"]
     target_date: str
     rows: list[CountryPaceRow]
 

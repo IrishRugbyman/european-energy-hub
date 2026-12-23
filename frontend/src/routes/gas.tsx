@@ -121,7 +121,7 @@ function GasDashboard() {
   return (
     <div className="relative h-full flex">
       {/* Stat strip */}
-      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-3 px-3 py-2 rounded-lg bg-card/90 backdrop-blur border border-border shadow-lg text-sm">
+      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-3 px-3 py-2 whitespace-nowrap rounded-lg bg-card/90 backdrop-blur border border-border shadow-lg text-sm">
         {euRow ? (
           <>
             <button
@@ -163,13 +163,13 @@ function GasDashboard() {
 
       {/* Pace-to-target widget (top-left, below stat strip, hidden on mobile) */}
       {paceData?.eu && (
-        <div className="hidden sm:block absolute top-14 left-3 z-[1000] w-64 bg-card/95 backdrop-blur border border-border rounded-lg shadow-lg overflow-hidden">
+        <div className="hidden sm:block absolute top-28 xl:top-14 left-3 z-[1000] w-64 bg-card/95 backdrop-blur border border-border rounded-lg shadow-lg overflow-hidden">
           <PaceWidget eu={paceData.eu} />
         </div>
       )}
 
       {/* Physical flows + Rankings + color mode toggles (top-right) */}
-      <div className="absolute top-3 right-3 z-[1000] flex items-center gap-2">
+      <div className="absolute top-16 inset-x-3 flex-wrap justify-center sm:left-auto sm:justify-end z-[1000] flex items-center gap-2 pointer-events-none [&>button]:pointer-events-auto xl:top-3">
         <button
           onClick={() => { setShowRankings((v) => !v); setSelected(null) }}
           className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors shadow-lg ${
@@ -302,11 +302,15 @@ function GasDashboard() {
 
 type PaceChartMode = 'fill' | 'rate'
 
+/** GWh/d as signed TWh/d: minus is gas leaving the stores. */
+const fmtTwhPerDay = (v: number | null) => (v == null ? '--' : `${v > 0 ? '+' : ''}${(v / 1000).toFixed(1)}`)
+
 function PaceWidget({ eu }: { eu: GasPaceStats }) {
   const [chartMode, setChartMode] = useState<PaceChartMode>('fill')
   const onTrack = eu.on_track
-  const statusColor = onTrack === true ? '#22c55e' : onTrack === false ? '#f87171' : '#6b7280'
-  const statusLabel = onTrack === true ? 'On track' : onTrack === false ? 'Behind' : '--'
+  const withdrawing = eu.season === 'withdrawal'
+  const statusColor = onTrack === true ? '#22c55e' : onTrack === false ? '#f87171' : '#94a3b8'
+  const statusLabel = withdrawing ? 'Withdrawal' : onTrack === true ? 'On track' : onTrack === false ? 'Behind' : '--'
 
   const fillChartData = eu.history
     .filter((h) => h.gas_day >= (eu.current_date.slice(0, 7) + '-01').slice(0, 7) ||
@@ -376,8 +380,22 @@ function PaceWidget({ eu }: { eu: GasPaceStats }) {
           </div>
         </div>
       </div>
+      {/* Winter: how fast stores empty. A pace towards the 1 Nov target means nothing yet. */}
+      {withdrawing && (
+        <div className="text-xs text-muted-foreground mb-1 space-y-0.5">
+          <div className="flex items-center justify-between">
+            <span>Net flow, 7-day average</span>
+            <span className="font-medium text-foreground">{fmtTwhPerDay(curRate)} TWh/d</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span>5-year average, this date</span>
+            <span>{fmtTwhPerDay(seasAvg)} TWh/d</span>
+          </div>
+          <div>Pace to 90% by 1 Nov {eu.target_date.slice(0, 4)}: shown from April.</div>
+        </div>
+      )}
       {/* Nov 1 target */}
-      <div className="flex items-center justify-between text-xs mb-0.5">
+      {!withdrawing && <div className="flex items-center justify-between text-xs mb-0.5">
         <span className="text-muted-foreground">90% by Nov 1</span>
         <span>
           <span className="text-muted-foreground">need </span>
@@ -385,16 +403,16 @@ function PaceWidget({ eu }: { eu: GasPaceStats }) {
           <span className="text-muted-foreground"> / pace </span>
           <span className="font-medium" style={{ color: statusColor }}>{curRate != null ? `${(curRate / 1000).toFixed(1)} TWh/d` : '--'}</span>
         </span>
-      </div>
+      </div>}
       {/* Next interim target */}
-      {niDate && niPct && (
+      {!withdrawing && niDate && niPct && (
         <div className="flex items-center justify-between text-xs mb-0.5">
           <span style={{ color: niColor }}>{niPct}% by {niDate.slice(5)}</span>
           <span className="text-muted-foreground">{niReq != null ? `need ${(niReq / 1000).toFixed(1)} TWh/d` : ''}</span>
         </div>
       )}
       {/* Seasonal norm */}
-      {seasAvg != null && (
+      {!withdrawing && seasAvg != null && (
         <div className="text-xs text-muted-foreground mb-1">
           vs norm{' '}
           <span style={{ color: vsNormColor }}>
@@ -428,7 +446,7 @@ function PaceWidget({ eu }: { eu: GasPaceStats }) {
           <div className="flex gap-3 mt-0.5 text-xs text-muted-foreground">
             <div className="flex items-center gap-1"><div className="w-3 h-0.5 bg-sky-400" /><span>Actual</span></div>
             <div className="flex items-center gap-1"><div className="w-3 h-0.5 bg-slate-500" style={{ backgroundImage: 'repeating-linear-gradient(90deg,#64748b 0,#64748b 2px,transparent 2px,transparent 4px)' }} /><span>5yr avg</span></div>
-            <div className="flex items-center gap-1"><div className="w-3 h-0.5" style={{ backgroundColor: statusColor }} /><span>Pace</span></div>
+            {!withdrawing && <div className="flex items-center gap-1"><div className="w-3 h-0.5" style={{ backgroundColor: statusColor }} /><span>Pace</span></div>}
           </div>
         </>
       ) : (
@@ -894,6 +912,11 @@ function StorageRankings({
         <div className="flex-1 overflow-y-auto">
           {!paceData ? (
             <div className="flex items-center justify-center h-24 text-muted-foreground text-xs">Loading...</div>
+          ) : paceData.season === 'withdrawal' ? (
+            <p className="text-xs text-muted-foreground px-4 pt-3">
+              Withdrawal season: stores are emptying, so a pace towards 90% by {paceData.target_date} means
+              nothing yet. It is back in April.
+            </p>
           ) : (
             <>
               <p className="text-xs text-muted-foreground px-4 pt-3 pb-1">

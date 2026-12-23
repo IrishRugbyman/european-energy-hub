@@ -16,6 +16,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 
+@pytest.fixture(autouse=True)
+def _no_rate_limit(monkeypatch):
+    """Every test calls from one address: the limit is off except in test_ratelimit.py."""
+    from app.ratelimit import RateLimitMiddleware
+
+    monkeypatch.setattr(RateLimitMiddleware, "enabled", False)
+
+
 def hedge_fixture_curve():
     """ICE-shaped TTF curve for 2023 deliveries: month m of 2023 settles 100 + m on every
     business day from 2021-01-01 to its expiry, and 80 on the expiry day; CAL-23 is 90."""

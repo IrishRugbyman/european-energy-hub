@@ -79,7 +79,7 @@ export function CountryPanel({ country, latest, onClose }: Props) {
           <StatBox label="7-day change" value={fmtDelta(latest.d7_pct, 1, 'pp')} signed />
           <StatBox label="YoY" value={fmtDelta(latest.yoy_pct, 1, 'pp')} signed />
           {latest.working_gas_volume != null && (
-            <StatBox label="Working gas" value={`${(latest.working_gas_volume / 1000).toFixed(0)} TWh`} />
+            <StatBox label="Capacity" value={`${latest.working_gas_volume.toFixed(0)} TWh`} />
           )}
           <StatBox label="As of" value={latest.gas_day} />
         </div>
@@ -316,7 +316,7 @@ function CountryPaceBar({ pace }: { pace: GasPaceStats }) {
 
   // Only show for injection season (positive gap means below target)
   const gap = pace.pct_gap ?? 0
-  if (gap <= 0) return null
+  if (gap <= 0 || pace.season === 'withdrawal') return null
 
   return (
     <div className="px-4 py-3 border-b border-border">

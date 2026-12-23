@@ -30,6 +30,8 @@ import {
   fanRows,
   fmtCov,
   fmtEvalue,
+  groupLatest,
+  isDescribed,
   liveLabel,
   metricRows,
   modelLabel,
@@ -161,7 +163,8 @@ function LatestForecast({
   error: unknown
 }) {
   const [pick, setPick] = useState<string | null>(null)
-  const current = models.find((m) => m.model === pick) ?? models[0]
+  const { featured, others } = useMemo(() => groupLatest(models), [models])
+  const current = [...featured, ...others].find((m) => m.model === pick) ?? featured[0] ?? others[0]
   const rows = useMemo(() => (current ? fanRows(current.hours) : []), [current])
   const hit = current ? fanHitRate(current.hours) : null
 
@@ -188,12 +191,25 @@ function LatestForecast({
         )}
         {current && (
           <div className="space-y-3">
-            <div className="flex flex-wrap gap-1">
-              {models.map((m) => (
-                <Button key={m.model} size="sm" variant={m.model === current.model ? 'default' : 'outline'} onClick={() => setPick(m.model)}>
+            <div className="flex flex-wrap items-center gap-1">
+              {featured.map((m) => (
+                <Button key={m.model} size="sm" className="h-auto min-h-8 whitespace-normal text-left" variant={m.model === current.model ? 'default' : 'outline'} onClick={() => setPick(m.model)}>
                   {modelLabel(m.model)}
                 </Button>
               ))}
+              {others.length > 0 && (
+                <select
+                  aria-label="Other models"
+                  className="h-8 max-w-full rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                  value={others.some((m) => m.model === current.model) ? current.model : ''}
+                  onChange={(e) => setPick(e.target.value || null)}
+                >
+                  <option value="">Other models ({others.length})</option>
+                  {others.map((m) => (
+                    <option key={m.model} value={m.model}>{modelLabel(m.model)}</option>
+                  ))}
+                </select>
+              )}
             </div>
             <div className="h-80">
               <ResponsiveContainer width="100%" height="100%">
@@ -502,13 +518,16 @@ const STATUS_TEXT: Record<string, string> = {
 }
 
 function RecentDays({ days, total, loading }: { days: { ledger_id: number; model: string; delivery_day: string; issued_at: string; status: string; crps: number | null; mae: number | null; bias: number | null }[]; total: number; loading: boolean }) {
+  const shown = days.filter(isDescribed)
   return (
     <Card>
       <CardHeader>
         <CardTitle>Ledger</CardTitle>
         <CardDescription>
-          Every forecast the desk has logged, newest delivery day first
-          {total > days.length ? ` (latest ${days.length} of ${total})` : ''}.
+          Newest delivery day first
+          {total > days.length ? `, from the latest ${days.length} of ${total} forecasts logged` : ''}.
+          {days.length > shown.length &&
+            ` ${days.length - shown.length} of these come from trial models this page does not describe yet, and are left out.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="overflow-x-auto">
@@ -530,7 +549,7 @@ function RecentDays({ days, total, loading }: { days: { ledger_id: number; model
               </tr>
             </thead>
             <tbody className="font-mono">
-              {days.map((d) => (
+              {shown.map((d) => (
                 <tr key={d.ledger_id} className="border-b border-border/50">
                   <td className="py-1 pr-3">{d.delivery_day}</td>
                   <td className="pr-3 font-sans">{modelLabel(d.model)}</td>
