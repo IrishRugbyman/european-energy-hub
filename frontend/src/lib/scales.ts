@@ -322,6 +322,13 @@ export function pctRankColor(rank: number | null | undefined): string {
   return '#b91c1c'                   // red-700 - historically expensive
 }
 
+// Price against its usual level -> text colour. Dear is red and cheap is green on every panel,
+// the way the price ramp and the zone table read.
+export function priceDeltaColor(pct: number | null | undefined): string {
+  if (pct == null || pct === 0) return '#94a3b8'
+  return pct > 0 ? '#f87171' : '#4ade80'
+}
+
 // Renewable % -> color. Fixed thresholds: 0-20 brown, 20-40 amber, 40-60 olive,
 // 60-80 mid-green, 80-100 deep green. Null = grey (no data).
 export function renewablePctColor(pct: number | null | undefined): string {

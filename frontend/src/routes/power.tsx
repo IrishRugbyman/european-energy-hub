@@ -12,7 +12,9 @@ import { InterconnectionLayer, type BorderKey, type InterconnMode } from '@/comp
 import { StaleBanner } from '@/components/StaleBanner'
 import { mostCommonDay, shortDay } from '@/lib/freshness'
 import { cutBadge } from '@/lib/heatCuts'
-import { FUEL_PALETTE, renewablePctColor, carbonIntensityColor, computeCarbonIntensity, zoneName, ZONE_TO_HYDRO_COUNTRY, NO_PRICE_FILL, NO_PRICE_STROKE } from '@/lib/scales'
+import { widestBorder } from '@/lib/borders'
+import { dayLabel } from '@/lib/deliveryTime'
+import { FUEL_PALETTE, priceDeltaColor, renewablePctColor, carbonIntensityColor, computeCarbonIntensity, zoneName, ZONE_TO_HYDRO_COUNTRY, NO_PRICE_FILL, NO_PRICE_STROKE } from '@/lib/scales'
 
 export const Route = createFileRoute('/power')({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -263,21 +265,20 @@ function MapDashboard() {
     queryKey: ['power-congestion'],
     queryFn: api.powerCongestion,
     staleTime: 15 * 60 * 1000,
-    enabled: showInterconnections,
+    enabled: showInterconnections || selectedBorder !== null,
   })
 
   const { data: flowsData } = useQuery({
     queryKey: ['flows'],
     queryFn: api.flows,
     staleTime: 15 * 60 * 1000,
-    enabled: showInterconnections,
+    enabled: showInterconnections || selectedBorder !== null,
   })
 
   const { data: divergenceData } = useQuery({
     queryKey: ['power-divergence'],
     queryFn: api.powerDivergence,
     staleTime: 15 * 60 * 1000,
-    enabled: showInterconnections,
   })
 
   const { data: cfData } = useQuery({
@@ -351,37 +352,8 @@ function MapDashboard() {
     .sort((a, b) => a - b)
   const medianPrice = prices.length ? prices[Math.floor(prices.length / 2)] : null
 
-  // Compute the largest intrazone congestion spread from today's power_latest
-  const congestionHotspot = useMemo(() => {
-    const rows = powerData?.rows ?? []
-    if (!rows.length) return null
-    const byZone: Record<string, number | null> = {}
-    for (const r of rows) byZone[r.zone] = r.base_eur ?? null
-    // Reference zones per country
-    const refs: Array<[string, string[]]> = [
-      ['IT-NORD',  ['IT-CNOR', 'IT-CSUD', 'IT-SUD', 'IT-SICI', 'IT-SARD', 'IT-CALA']],
-      ['NO-5',     ['NO-1', 'NO-2', 'NO-3', 'NO-4']],
-      ['SE-3',     ['SE-1', 'SE-2', 'SE-4']],
-      ['DK-1',     ['DK-2']],
-    ]
-    let maxAbs = 0
-    let best: { zone: string; ref: string; spread: number } | null = null
-    for (const [ref, others] of refs) {
-      const refPrice = byZone[ref]
-      if (refPrice == null) continue
-      for (const z of others) {
-        const zp = byZone[z]
-        if (zp == null) continue
-        const spread = zp - refPrice
-        if (Math.abs(spread) > maxAbs) {
-          maxAbs = Math.abs(spread)
-          best = { zone: z, ref, spread: Math.round(spread * 10) / 10 }
-        }
-      }
-    }
-    return best && maxAbs >= 2 ? best : null
-  }, [powerData])
-  const priceDate = powerData?.price_date ?? null
+  const widest = useMemo(() => widestBorder(divergenceData?.rows ?? []), [divergenceData])
+  const priceDate = mostCommonDay((powerData?.rows ?? []).map((r) => r.price_date))
 
   const withGenData = (genData?.zones ?? []).filter((z) => z.renewable_pct != null && z.total_mw != null && z.total_mw > 0)
   const totalMW = withGenData.reduce((s, z) => s + (z.total_mw ?? 0), 0)
@@ -397,6 +369,11 @@ function MapDashboard() {
   const minDate = genData?.min_date ?? undefined
   const maxDate = genData?.max_date ?? undefined
   const isHistorical = !!urlDate && urlDate !== maxDate
+  // The day the map really shows: prices are for tomorrow, generation runs a day or two behind.
+  const shownDate = isPriceMetric(metric) ? priceDate
+    : metric === 'hydro_fill' ? mostCommonDay((hydroData?.countries ?? []).map((c) => c.week_date))
+    : metric === 'wind_cf' || metric === 'solar_cf' ? cfMapData?.gen_date ?? null
+    : genDate
 
   function handleSelectZone(zone: string | null) {
     setSelectedZone(zone)
@@ -418,7 +395,8 @@ function MapDashboard() {
   const isGenMetric = !isPriceMetric(metric)
 
   return (
-    <div className="relative h-full flex">
+    <div className="h-full flex">
+      <div className="relative flex-1 min-w-0">
       {/* Top-right controls */}
       <div className="absolute top-16 sm:top-3 right-3 z-[1000] flex flex-col gap-1.5 items-end">
         {/* Interconnections toggle + mode sub-toggle */}
@@ -544,18 +522,15 @@ function MapDashboard() {
             {isPriceMetric(metric) && medianPrice != null && (
               <StatChip label="EU median price" value={`${medianPrice.toFixed(0)} €/MWh`} />
             )}
-            {isPriceMetric(metric) && congestionHotspot != null && (
+            {isPriceMetric(metric) && widest != null && (
               <button
                 className="clickable hidden sm:flex items-baseline gap-1 hover:opacity-80 transition-opacity cursor-pointer"
-                onClick={() => handleSelectZone(congestionHotspot.zone)}
-                title={`${congestionHotspot.zone} vs reference ${congestionHotspot.ref}: ${congestionHotspot.spread > 0 ? '+' : ''}${congestionHotspot.spread} EUR/MWh. Click to open zone panel.`}
+                onClick={() => handleSelectBorder({ from: widest.from, to: widest.to })}
+                title={`${zoneName(widest.dear)} is ${widest.spread.toFixed(1)} €/MWh dearer than ${zoneName(widest.cheap)}, the widest gap among the ${divergenceData?.rows.length} borders followed here. Click for the border.`}
               >
-                <span className="text-muted-foreground text-xs">top congestion</span>
-                <span
-                  className="font-medium"
-                  style={{ color: Math.abs(congestionHotspot.spread) > 20 ? '#f87171' : Math.abs(congestionHotspot.spread) > 8 ? '#fbbf24' : '#94a3b8' }}
-                >
-                  {congestionHotspot.zone} vs {congestionHotspot.ref}: {congestionHotspot.spread > 0 ? '+' : ''}{congestionHotspot.spread} €
+                <span className="text-muted-foreground text-xs">widest border gap</span>
+                <span className="font-medium" style={{ color: priceDeltaColor(widest.spread) }}>
+                  {widest.dear} +{widest.spread.toFixed(0)} € over {widest.cheap}
                 </span>
               </button>
             )}
@@ -595,10 +570,10 @@ function MapDashboard() {
                 })()}
               </div>
             )}
-            {priceDate && !isHistorical && (
-              <span className="text-muted-foreground text-xs">{priceDate}</span>
+            {shownDate && !(isGenMetric && isHistorical) && (
+              <span className="text-muted-foreground text-xs">{shownDate}</span>
             )}
-            {genDate && isHistorical && (
+            {genDate && isGenMetric && isHistorical && (
               <span className="text-amber-400 text-xs">{genDate} (historical)</span>
             )}
           </>
@@ -650,7 +625,7 @@ function MapDashboard() {
       )}
 
       {/* Map */}
-      <div className="flex-1">
+      <div className="h-full">
         <EuroMap
           powerByZone={powerByZone}
           genByZone={genByZone}
@@ -688,9 +663,11 @@ function MapDashboard() {
         </a>
       )}
 
-      {/* Side panel */}
+      </div>
+
+      {/* Side panel: beside the map from sm up, so it never covers the map's own controls */}
       {panelOpen && (
-        <div className="fixed bottom-0 left-0 right-0 max-h-[75vh] bg-card border-t border-border z-[1000] overflow-y-auto rounded-t-xl sm:absolute sm:bottom-auto sm:left-auto sm:right-0 sm:top-0 sm:h-full sm:max-h-none sm:w-80 sm:border-t-0 sm:border-l sm:rounded-none">
+        <div className="fixed bottom-0 left-0 right-0 max-h-[75vh] bg-card border-t border-border z-[1000] overflow-y-auto rounded-t-xl sm:static sm:h-full sm:max-h-none sm:w-[26rem] sm:shrink-0 sm:border-t-0 sm:border-l sm:rounded-none">
           <div className="flex justify-center pt-2 pb-1 sm:hidden">
             <div className="w-8 h-1 rounded-full bg-border" />
           </div>
@@ -835,7 +812,7 @@ function ZoneTable({
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-        <span className="font-medium text-sm">All zones - today</span>
+        <span className="font-medium text-sm">All zones{power.length ? `, ${dayLabel(mostCommonDay(power.map((r) => r.price_date)) ?? power[0].price_date)}` : ''}</span>
         <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
           <X className="w-4 h-4" />
         </button>
@@ -856,7 +833,7 @@ function ZoneTable({
           </thead>
           <tbody>
             {rows.map((r) => {
-              const vsColor = r.vs_30d_pct == null ? '#64748b' : r.vs_30d_pct >= 0 ? '#f87171' : '#4ade80'
+              const vsColor = priceDeltaColor(r.vs_30d_pct)
               const reColor = r.renewable_pct == null ? '#64748b' : r.renewable_pct >= 60 ? '#4ade80' : r.renewable_pct >= 30 ? '#fbbf24' : '#f87171'
               return (
                 <tr
@@ -864,7 +841,7 @@ function ZoneTable({
                   className="border-b border-border/40 hover:bg-secondary/50 cursor-pointer"
                   onClick={() => onSelect(r.zone)}
                 >
-                  <td className="px-4 py-1.5 font-mono text-foreground" title={zoneName(r.zone)}>{r.zone}</td>
+                  <td className="px-4 py-1.5 font-mono text-foreground whitespace-nowrap" title={zoneName(r.zone)}>{r.zone}</td>
                   <td className="px-2 py-1.5 text-right font-medium text-foreground">{fmtPrice(r.base_eur)}</td>
                   <td className="px-2 py-1.5 text-right text-muted-foreground">{fmtPrice(r.day_range_eur)}</td>
                   <td className="px-2 py-1.5 text-right" style={{ color: vsColor }}>{fmtDelta(r.vs_30d_pct)}</td>

@@ -285,8 +285,7 @@ export function InterconnectionLayer({ congestion, flows, divergence, colorMode,
         map.removeLayer(layerRef.current)
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, congestion, flows, selected])
+  }, [map, congestion, flows, divergence, colorMode, selected, onSelect])
 
   return null
 }

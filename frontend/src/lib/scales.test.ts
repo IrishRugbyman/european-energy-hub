@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { gasFillColor, powerPriceColor, renewablePctColor, countryName, zoneName, dominantFuelColor, FUEL_PALETTE, carbonIntensityColor, computeCarbonIntensity, EMISSION_FACTORS, gasFlowColor, priceDivergenceColor, ZONE_PRICE_NOTES } from './scales'
+import { gasFillColor, powerPriceColor, renewablePctColor, countryName, zoneName, dominantFuelColor, FUEL_PALETTE, carbonIntensityColor, computeCarbonIntensity, EMISSION_FACTORS, gasFlowColor, priceDivergenceColor, priceDeltaColor, ZONE_PRICE_NOTES } from './scales'
 
 describe('gasFillColor', () => {
   it('returns grey for null/undefined', () => {
@@ -352,5 +352,13 @@ describe('GB zone', () => {
   it('carries a price note saying it is not a day-ahead auction price', () => {
     expect(ZONE_PRICE_NOTES.GB.detail).toMatch(/not a day-ahead auction/i)
     expect(ZONE_PRICE_NOTES['DE-LU']).toBeUndefined()
+  })
+})
+
+describe('priceDeltaColor', () => {
+  it('reads dear as red and cheap as green, and nothing as neutral', () => {
+    expect(priceDeltaColor(12)).toBe('#f87171')
+    expect(priceDeltaColor(-77.1)).toBe('#4ade80')
+    expect(priceDeltaColor(0)).toBe(priceDeltaColor(null))
   })
 })

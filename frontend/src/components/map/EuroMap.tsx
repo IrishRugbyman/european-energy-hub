@@ -193,6 +193,13 @@ function EuroChoroLayer({
   const genRef = useRef<Record<string, GenMapItem>>(genByZone)
   const hydroRef = useRef<Record<string, number | null>>(hydroByZone)
 
+  // The side panel takes room from the map, and Leaflet only follows window resizes by itself.
+  useEffect(() => {
+    const ro = new ResizeObserver(() => map.invalidateSize({ pan: false }))
+    ro.observe(map.getContainer())
+    return () => ro.disconnect()
+  }, [map])
+
   useEffect(() => { selectedRef.current = selected }, [selected])
   useEffect(() => { metricRef.current = metric }, [metric])
   useEffect(() => { powerRef.current = powerByZone }, [powerByZone])

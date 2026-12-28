@@ -1,5 +1,19 @@
 # Energy Hub Changelog
 
+## 2026-12-28 - /power: hours, dates, colours and borders that were wrong
+
+- Hourly prices sat on the wrong hour, by an amount that depended on the visitor: the API's zone-less UTC timestamps were read as
+  local time. `lib/deliveryTime.ts` reads them as UTC and groups on the CET delivery day. DE-LU's 86 EUR peak of 29 Dec is at 18:00
+  everywhere; it was at 17:00 in a UTC browser and 16:00 in Paris.
+- "Top congestion" only compared zones of one country, some of which share no border. It is now the widest gap among the followed
+  borders (`lib/borders.ts`), and opens that border.
+- The strip shows the day of the data on the map, not always the price day. "Last 48h" is now the last two delivery days, and
+  "Generation mix - today", empty whenever the source ran a day late, is the last day published.
+- Cheaper than usual is green in the zone panel too (`priceDeltaColor`).
+- Switching between NTC and Spread did not recolour the lines.
+- The side panel sits beside the map instead of over its buttons, and the zone table shows its RE% column.
+- Luxembourg and Northern Ireland are filled: `frontend/scripts/extend_bidding_zones.py` adds them to DE-LU and IE-SEM.
+
 ## 2026-12-28 - /track-record: an unknown tab name no longer shows an empty page
 
 - `?desk=nonsense` selected no tab. The router keeps the raw value of a key that `validateSearch` leaves out, so `deskSearch`

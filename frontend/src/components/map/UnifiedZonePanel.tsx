@@ -29,9 +29,10 @@ import {
   type HydroCountryResponse,
   type IslandResponse,
 } from '@/lib/api'
-import { powerPriceColor, renewablePctColor, computeCarbonIntensity, FUEL_PALETTE, zoneName, ZONE_SIBLINGS, ZONE_TO_HYDRO_COUNTRY, hasNoPrice, NO_PRICE_FILL, NO_PRICE_STROKE, ZONE_PRICE_NOTES } from '@/lib/scales'
+import { powerPriceColor, priceDeltaColor, renewablePctColor, computeCarbonIntensity, FUEL_PALETTE, zoneName, ZONE_SIBLINGS, ZONE_TO_HYDRO_COUNTRY, hasNoPrice, NO_PRICE_FILL, NO_PRICE_STROKE, ZONE_PRICE_NOTES } from '@/lib/scales'
 import { fmtDelta } from '@/lib/utils'
 import { buildIslandHistory } from '@/lib/island'
+import { buildPriceHeatmap, clockLabel, dayLabel, hourTicks, lastDeliveryDays, type HeatmapRow } from '@/lib/deliveryTime'
 
 type TrendWindow = '3M' | '1Y' | 'ALL'
 type DailyWindow = '1Y' | '2Y'
@@ -136,8 +137,10 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
         .sort((a, b) => (b.base_eur ?? 0) - (a.base_eur ?? 0))
     : null
 
-  const hourlyPriceData = buildHourlyPriceChart(powerData?.hourly_recent)
-  const priceHeatmapRows = buildPriceHeatmap(powerData?.hourly_recent)
+  const hourlyPriceData = lastDeliveryDays(powerData?.hourly_recent ?? [], 2)
+    .map(({ t, day, row }) => ({ t, day, price: row.price_eur_mwh }))
+  const hourlyPriceDays = [...new Set(hourlyPriceData.map((p) => p.day))]
+  const priceHeatmapRows = buildPriceHeatmap(powerData?.hourly_recent ?? [])
   const allDaily = powerData?.daily_history ?? []
   const priceDaily = priceWindow === '1Y' ? allDaily.slice(-365) : allDaily
 
@@ -219,11 +222,11 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
             <div className="grid grid-cols-2 gap-1.5 mb-1.5">
               <StatBox label="Base" value={powerLatest.base_eur != null ? `${powerLatest.base_eur.toFixed(0)} €/MWh` : '--'} big />
               <StatBox label="Peak" value={powerLatest.peak_eur != null ? `${powerLatest.peak_eur.toFixed(0)} €/MWh` : '--'} />
-              <StatBox label="vs 30d avg" value={fmtDelta(powerLatest.vs_30d_pct, 1, '%')} signed />
+              <StatBox label="vs 30d avg" value={fmtDelta(powerLatest.vs_30d_pct, 1, '%')} color={priceDeltaColor(powerLatest.vs_30d_pct)} />
               <StatBox
                 label="2yr rank"
                 value={powerLatest.pct_rank_2yr != null ? `${powerLatest.pct_rank_2yr.toFixed(0)}th` : '--'}
-                title="Percentile of today's base price in the 2yr history."
+                title="Percentile of this day's base price in the 2yr history."
               />
             </div>
             <div className="grid grid-cols-2 gap-1.5">
@@ -235,7 +238,7 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
               <StatBox
                 label="Neg. hours"
                 value={powerLatest.neg_hours != null ? `${powerLatest.neg_hours}h` : '--'}
-                title="Hours with negative DA price today."
+                title="Hours with a negative day-ahead price on this day."
               />
             </div>
             {powerData?.net_import_mw != null && (
@@ -302,17 +305,18 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
 
         {/* Hourly price chart */}
         <div className="p-3 border-b border-border">
-          <p className="text-xs text-muted-foreground mb-2">Price - last 48h (€/MWh)</p>
+          <p className="text-xs text-muted-foreground mb-2">Hourly price{hourlyPriceDays.length ? `, ${hourlyPriceDays.map(dayLabel).join(' and ')}` : ''} (€/MWh, CET)</p>
           {powerLoading ? (
             <Placeholder />
           ) : hourlyPriceData.length > 0 ? (
             <ResponsiveContainer width="100%" height={120}>
               <LineChart data={hourlyPriceData} margin={{ top: 4, right: 4, bottom: 4, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="label" tick={{ fontSize: 9, fill: '#64748b' }} tickLine={false} interval={11} />
+                <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} ticks={hourTicks(hourlyPriceData, 6)} tickFormatter={clockLabel} tick={{ fontSize: 9, fill: '#64748b' }} tickLine={false} />
                 <YAxis tick={{ fontSize: 9, fill: '#64748b' }} tickLine={false} width={36} />
                 <Tooltip
                   contentStyle={{ background: '#0f1117', border: '1px solid #1e293b', fontSize: 10 }}
+                  labelFormatter={(t) => clockLabel(Number(t))}
                   formatter={(v) => {
                     const n = typeof v === 'number' ? v : null
                     return n != null ? [`${n.toFixed(1)} €/MWh`] : ['--']
@@ -329,7 +333,7 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
         {/* Price heatmap: 8d x 24h */}
         {!powerLoading && priceHeatmapRows.length > 0 && (
           <div className="p-3 border-b border-border">
-            <p className="text-xs text-muted-foreground mb-2">Price heatmap - last 8 days (hover for exact price)</p>
+            <p className="text-xs text-muted-foreground mb-2">Price by hour, last 8 days (CET, hover for the price)</p>
             <PriceHeatmap rows={priceHeatmapRows} />
           </div>
         )}
@@ -365,7 +369,7 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
         {/* Fuel mix today */}
         <div className="p-3 border-b border-border">
           <p className="text-xs text-muted-foreground mb-2">
-            Fuel mix today
+            Fuel mix
             {genItem?.total_mw != null ? ` - ${(genItem.total_mw / 1000).toFixed(1)} GW` : ''}
             {genData?.gen_date ? ` - ${genData.gen_date}` : ''}
           </p>
@@ -394,7 +398,7 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
 
         {/* 24h gen mix stacked area */}
         <div className="p-3 border-b border-border">
-          <p className="text-xs text-muted-foreground mb-2">Generation mix - today (avg MW)</p>
+          <p className="text-xs text-muted-foreground mb-2">Generation by hour{genData?.gen_date ? `, ${dayLabel(genData.gen_date)}` : ''} (MW, CET)</p>
           {genLoading ? (
             <Placeholder />
           ) : genHourlyChart.length > 0 ? (
@@ -402,7 +406,7 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
               <ResponsiveContainer width="100%" height={130}>
                 <AreaChart data={genHourlyChart} margin={{ top: 4, right: 4, bottom: 4, left: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="hour" tick={{ fontSize: 9, fill: '#64748b' }} tickLine={false} interval={5} />
+                  <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} ticks={hourTicks(genHourlyChart, 6)} tickFormatter={clockLabel} tick={{ fontSize: 9, fill: '#64748b' }} tickLine={false} />
                   <YAxis
                     tick={{ fontSize: 9, fill: '#64748b' }}
                     tickLine={false}
@@ -411,6 +415,7 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
                   />
                   <Tooltip
                     contentStyle={{ background: '#0f1117', border: '1px solid #1e293b', fontSize: 10 }}
+                    labelFormatter={(t) => clockLabel(Number(t))}
                     formatter={(v, name) => {
                       const mw = typeof v === 'number' ? v : null
                       return mw != null ? [`${mw.toFixed(0)} MW`, String(name)] : ['--', String(name)]
@@ -732,19 +737,17 @@ function ZoneCorrelationChart({ zone, rows }: { zone: string; rows: ZoneCorrelat
   )
 }
 
-function StatBox({ label, value, big, signed, title }: {
+function StatBox({ label, value, big, color, title }: {
   label: string
   value: string
   big?: boolean
-  signed?: boolean
+  color?: string
   title?: string
 }) {
-  const isNeg = signed && value.startsWith('-')
-  const isPos = signed && value.startsWith('+')
   return (
     <div className="bg-secondary rounded p-2" title={title}>
       <p className="text-xs text-muted-foreground truncate">{label}</p>
-      <p className={`${big ? 'text-base' : 'text-sm'} font-medium ${isNeg ? 'text-red-400' : isPos ? 'text-green-400' : 'text-foreground'}`}>
+      <p className={`${big ? 'text-base' : 'text-sm'} font-medium text-foreground`} style={{ color }}>
         {value}
       </p>
     </div>
@@ -780,10 +783,10 @@ function PriceHeatmap({ rows }: { rows: HeatmapRow[] }) {
           </span>
         ))}
       </div>
-      {rows.map(({ dayLabel, cells }) => (
-        <div key={dayLabel} className="flex items-center gap-0.5 mb-0.5">
+      {rows.map(({ day, cells }) => (
+        <div key={day} className="flex items-center gap-0.5 mb-0.5">
           <span className="text-[9px] text-muted-foreground w-[36px] shrink-0 text-right pr-1 font-mono">
-            {dayLabel}
+            {dayLabel(day).slice(0, -4)}
           </span>
           <div className="flex flex-1 gap-[1px]">
             {cells.map((price, h) => (
@@ -1104,60 +1107,14 @@ function buildFuelBreakdown(item: GenMapItem | null): { fuel: string; mw: number
     .sort((a, b) => b.mw - a.mw)
 }
 
-function buildHourlyPriceChart(hourly: { ts: string; price_eur_mwh: number | null }[] | undefined) {
-  if (!hourly) return []
-  const cutoff = new Date(Date.now() - 48 * 3600 * 1000)
-  return hourly
-    .filter((p) => new Date(p.ts) >= cutoff)
-    .map((p) => {
-      const d = new Date(p.ts)
-      return { label: `${String(d.getUTCHours()).padStart(2, '0')}:00`, price: p.price_eur_mwh }
-    })
-}
-
-type HeatmapRow = { dayLabel: string; cells: (number | null)[] }
-
-function buildPriceHeatmap(hourly: { ts: string; price_eur_mwh: number | null }[] | undefined): HeatmapRow[] {
-  if (!hourly || hourly.length === 0) return []
-  // Group by UTC date + hour; average sub-hourly readings (e.g. 15-min ENTSO-E data)
-  const byDateHour: Record<string, Record<number, number[]>> = {}
-  for (const pt of hourly) {
-    if (pt.price_eur_mwh == null) continue
-    const d = new Date(pt.ts)
-    const dateKey = d.toISOString().slice(0, 10)
-    const hour = d.getUTCHours()
-    if (!byDateHour[dateKey]) byDateHour[dateKey] = {}
-    if (!byDateHour[dateKey][hour]) byDateHour[dateKey][hour] = []
-    byDateHour[dateKey][hour].push(pt.price_eur_mwh)
-  }
-  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-  return Object.keys(byDateHour)
-    .sort()
-    .slice(-8)
-    .map((dateKey) => {
-      const d = new Date(dateKey + 'T12:00:00Z')
-      const dayLabel = `${DAYS[d.getUTCDay()]} ${String(d.getUTCDate()).padStart(2, ' ')}`
-      const cells: (number | null)[] = Array.from({ length: 24 }, (_, h) => {
-        const readings = byDateHour[dateKey][h]
-        if (!readings || readings.length === 0) return null
-        return readings.reduce((s, v) => s + v, 0) / readings.length
-      })
-      return { dayLabel, cells }
-    })
-    .reverse()
-}
-
 function buildGenHourlyChart(
   hourly: { ts: string; wind?: number | null; solar?: number | null; hydro?: number | null; nuclear?: number | null; gas?: number | null; coal?: number | null; biomass?: number | null; oil?: number | null; geothermal?: number | null; other?: number | null }[],
 ) {
-  if (hourly.length === 0) return []
-  const cutoff = new Date(Date.now() - 24 * 3600 * 1000)
-  return hourly
-    .filter((p) => new Date(p.ts) >= cutoff)
-    .map((p) => {
-      const d = new Date(p.ts)
+  // The last day the zone published, which runs a day or two behind: never "the last 24 hours".
+  return lastDeliveryDays(hourly, 1)
+    .map(({ t, row: p }) => {
       return {
-        hour: `${String(d.getUTCHours()).padStart(2, '0')}:00`,
+        t,
         wind: p.wind ?? 0, solar: p.solar ?? 0, hydro: p.hydro ?? 0,
         nuclear: p.nuclear ?? 0, biomass: p.biomass ?? 0, gas: p.gas ?? 0,
         oil: p.oil ?? 0, coal: p.coal ?? 0, geothermal: p.geothermal ?? 0, other: p.other ?? 0,

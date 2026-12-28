@@ -37,3 +37,10 @@ python3 scripts/build_bidding_zones.py
 
 Zone name mapping (electricitymaps key -> ENTSO-E zone name stored in DB):
 - DE -> DE-LU, IT-NO -> IT-NORD, DK-DK1 -> DK-1, SE-SE1 -> SE-1, NO-NO1 -> NO-1, IE -> IE-SEM
+
+Luxembourg (in DE-LU) and Northern Ireland (in IE-SEM) are not in that mapping. After a rebuild, add them from
+`countries.geojson`:
+
+```bash
+python3 scripts/extend_bidding_zones.py
+```
