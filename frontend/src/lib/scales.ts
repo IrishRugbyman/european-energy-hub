@@ -188,6 +188,11 @@ export function zoneName(zone: string): string {
   return ZONE_NAMES[zone] ?? zone
 }
 
+/** Whether a code (from a link, say) is a zone this site knows. */
+export const isZone = (zone: string): boolean => Object.hasOwn(ZONE_NAMES, zone)
+
+export const ALL_ZONES = Object.keys(ZONE_NAMES)
+
 /** Zones whose price is not an ENTSO-E day-ahead auction result, with what it is instead.
  *  GB left the ENTSO-E platform after Brexit; its price comes from Elexon. */
 export const ZONE_PRICE_NOTES: Record<string, { badge: string; detail: string }> = {

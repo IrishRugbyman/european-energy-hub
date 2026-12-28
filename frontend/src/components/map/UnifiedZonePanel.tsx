@@ -22,15 +22,17 @@ import {
   type PowerLatestRow,
   type GenMapItem,
   type CapacityFactorPoint,
-  type HourlyProfilePoint,
   type DowPoint,
   type MonthPoint,
   type ZoneCorrelationRow,
   type HydroCountryResponse,
   type IslandResponse,
 } from '@/lib/api'
-import { powerPriceColor, priceDeltaColor, renewablePctColor, computeCarbonIntensity, FUEL_PALETTE, zoneName, ZONE_SIBLINGS, ZONE_TO_HYDRO_COUNTRY, hasNoPrice, NO_PRICE_FILL, NO_PRICE_STROKE, ZONE_PRICE_NOTES } from '@/lib/scales'
+import { powerPriceColor, priceDeltaColor, computeCarbonIntensity, FUEL_PALETTE, zoneName, ZONE_SIBLINGS, ZONE_TO_HYDRO_COUNTRY, hasNoPrice, NO_PRICE_FILL, NO_PRICE_STROKE, ZONE_PRICE_NOTES } from '@/lib/scales'
 import { fmtDelta } from '@/lib/utils'
+import type { PriceLayer } from '@/components/map/EuroMap'
+import { priceScale } from '@/lib/priceView'
+import { PriceDayChart } from '@/components/power/PriceDayChart'
 import { buildIslandHistory } from '@/lib/island'
 import { buildPriceHeatmap, clockLabel, dayLabel, hourTicks, lastDeliveryDays, type HeatmapRow } from '@/lib/deliveryTime'
 
@@ -47,11 +49,21 @@ interface Props {
   onClose: () => void
   selectedDate?: string
   allZones?: PowerLatestRow[]
+  /** Second zone drawn next to this one. */
+  compare: string | null
+  onCompare: (zone: string | null) => void
+  /** Price at the moment on the map; null when the map shows something else. */
+  prices: PriceLayer | null
+  /** Delivery day on the map; null for the latest. */
+  day: string | null
+  /** Clock hour on the map; null for the day's average. */
+  hour: number | null
 }
 
-type PanelTab = 'price' | 'island' | 'generation'
+type PanelTab = 'price' | 'history' | 'island' | 'generation'
+const TAB_LABEL: Record<PanelTab, string> = { price: 'Price', history: 'History', island: 'Island system', generation: 'Generation' }
 
-export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selectedDate, allZones }: Props) {
+export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selectedDate, allZones, compare, onCompare, prices, day, hour }: Props) {
   const [tab, setTab] = useState<PanelTab>('price')
   const [genWindow, setGenWindow] = useState<TrendWindow>('1Y')
   const [priceWindow, setPriceWindow] = useState<DailyWindow>('1Y')
@@ -62,7 +74,7 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
   // remounted when the selected zone changes, so a user sitting on 'price' who clicks
   // Corsica would otherwise land on a tab that cannot render, and vice versa.
   const activeTab: PanelTab = noPrice
-    ? tab === 'price' ? 'island' : tab
+    ? tab === 'generation' ? tab : 'island'
     : tab === 'island' ? 'price' : tab
 
   const { data: powerData, isLoading: powerLoading } = useQuery({
@@ -125,8 +137,7 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
     enabled: hydroCountry != null,
   })
 
-  const priceColor = powerPriceColor(powerLatest?.base_eur)
-  const reColor = renewablePctColor(genItem?.renewable_pct)
+  const shownPrice = prices ? prices.values[zone] ?? null : powerLatest?.base_eur ?? null
   const carbonIntensity = computeCarbonIntensity(genItem)
 
   const siblingZones = ZONE_SIBLINGS[zone]
@@ -137,9 +148,6 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
         .sort((a, b) => (b.base_eur ?? 0) - (a.base_eur ?? 0))
     : null
 
-  const hourlyPriceData = lastDeliveryDays(powerData?.hourly_recent ?? [], 2)
-    .map(({ t, day, row }) => ({ t, day, price: row.price_eur_mwh }))
-  const hourlyPriceDays = [...new Set(hourlyPriceData.map((p) => p.day))]
   const priceHeatmapRows = buildPriceHeatmap(powerData?.hourly_recent ?? [])
   const allDaily = powerData?.daily_history ?? []
   const priceDaily = priceWindow === '1Y' ? allDaily.slice(-365) : allDaily
@@ -154,56 +162,57 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-        <div className="flex items-center gap-2">
-          {!noPrice && <div className="w-3 h-3 rounded-sm" style={{ backgroundColor: priceColor }} />}
-          <div className="w-3 h-3 rounded-sm" style={{ backgroundColor: reColor }} />
-          <span className="font-medium text-sm">{zoneName(zone)}</span>
-          {noPrice && (
-            <span
-              className="text-xs font-medium px-1.5 py-0.5 rounded-sm"
-              style={{ color: NO_PRICE_STROKE, backgroundColor: NO_PRICE_FILL }}
-              title="Not an ENTSO-E bidding zone - clears inside FR, operated by EDF SEI on a regulated tariff"
-            >
-              No market price
-            </span>
-          )}
-          {ZONE_PRICE_NOTES[zone] && (
-            <span
-              className="text-xs font-medium px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground"
-              title={ZONE_PRICE_NOTES[zone].detail}
-            >
-              {ZONE_PRICE_NOTES[zone].badge}
-            </span>
-          )}
-          {!noPrice && powerLatest?.base_eur != null && (
-            <span className="text-xs text-sky-400 font-medium">{powerLatest.base_eur.toFixed(0)} €/MWh</span>
+      <div className="px-4 pt-3 pb-2 flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-medium text-sm flex items-center gap-2">
+            {zoneName(zone)}
+            {noPrice && (
+              <span
+                className="text-xs font-medium px-1.5 py-0.5 rounded-sm"
+                style={{ color: NO_PRICE_STROKE, backgroundColor: NO_PRICE_FILL }}
+                title="Not an ENTSO-E bidding zone - clears inside FR, operated by EDF SEI on a regulated tariff"
+              >
+                No market price
+              </span>
+            )}
+            {ZONE_PRICE_NOTES[zone] && (
+              <span className="text-xs font-medium px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground" title={ZONE_PRICE_NOTES[zone].detail}>
+                {ZONE_PRICE_NOTES[zone].badge}
+              </span>
+            )}
+          </h2>
+          {!noPrice && (
+            <p className="mt-1">
+              <span className="text-2xl font-medium text-foreground">{shownPrice != null ? shownPrice.toFixed(0) : '--'}</span>
+              <span className="text-xs text-muted-foreground"> €/MWh, {prices?.older[zone] ?? prices?.when ?? (powerLatest?.price_date ? dayLabel(powerLatest.price_date) : '')}</span>
+            </p>
           )}
           {genItem?.renewable_pct != null && (
-            <span className="text-xs text-green-400 font-medium">{genItem.renewable_pct.toFixed(0)}% RE</span>
-          )}
-          {carbonIntensity != null && (
-            <span className="text-xs text-muted-foreground font-medium">{carbonIntensity} gCO₂/kWh</span>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {genItem.renewable_pct.toFixed(0)}% renewable{carbonIntensity != null && `, ${carbonIntensity} gCO₂/kWh`}
+              {genItem.gen_date && ` on ${dayLabel(genItem.gen_date)}`}
+            </p>
           )}
         </div>
-        <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
+        <button onClick={onClose} aria-label="Close" className="text-muted-foreground hover:text-foreground transition-colors p-1 -m-1">
           <X className="w-4 h-4" />
         </button>
       </div>
 
       {/* Tab switcher */}
       <div className="flex border-b border-border">
-        {((noPrice ? ['island', 'generation'] : ['price', 'generation']) as PanelTab[]).map((t) => (
+        {((noPrice ? ['island', 'generation'] : ['price', 'history', 'generation']) as PanelTab[]).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
+            aria-pressed={activeTab === t}
             className={`flex-1 py-2 text-xs font-medium transition-colors ${
               activeTab === t
                 ? 'text-foreground border-b-2 border-sky-500'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            {t === 'price' ? 'Price' : t === 'island' ? 'Island system' : 'Generation'}
+            {TAB_LABEL[t]}
           </button>
         ))}
       </div>
@@ -212,15 +221,19 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
         {/* ---- PRICE TAB ---- */}
         {activeTab === 'price' && <>
 
+        {/* The day's hours, against the day before and the usual shape, or against another zone */}
+        <div className="p-3 border-b border-border">
+          <PriceDayChart zone={zone} compare={compare} onCompare={onCompare} hourly={powerData?.hourly_recent} profile={profileData?.rows} loading={powerLoading} day={day} hour={hour} />
+        </div>
+
         {/* Price stats */}
         {powerLatest && (
           <div className="p-3 border-b border-border">
             <p className="text-xs text-muted-foreground mb-2">
-              Day-ahead prices
-              {powerLatest.price_date ? ` - ${powerLatest.price_date}` : ''}
+              {ZONE_PRICE_NOTES[zone]?.badge ?? 'Day-ahead auction'}{powerLatest.price_date ? `, ${dayLabel(powerLatest.price_date)}` : ''}
             </p>
             <div className="grid grid-cols-2 gap-1.5 mb-1.5">
-              <StatBox label="Base" value={powerLatest.base_eur != null ? `${powerLatest.base_eur.toFixed(0)} €/MWh` : '--'} big />
+              <StatBox label="Average" value={powerLatest.base_eur != null ? `${powerLatest.base_eur.toFixed(0)} €/MWh` : '--'} big />
               <StatBox label="Peak" value={powerLatest.peak_eur != null ? `${powerLatest.peak_eur.toFixed(0)} €/MWh` : '--'} />
               <StatBox label="vs 30d avg" value={fmtDelta(powerLatest.vs_30d_pct, 1, '%')} color={priceDeltaColor(powerLatest.vs_30d_pct)} />
               <StatBox
@@ -287,7 +300,7 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
                           className="h-2 rounded-sm"
                           style={{
                             width: `${barWidth}%`,
-                            backgroundColor: powerPriceColor(row.base_eur),
+                            backgroundColor: (prices?.color ?? powerPriceColor)(row.base_eur),
                             opacity: isSelected ? 1 : 0.7,
                           }}
                         />
@@ -303,56 +316,11 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
           )
         })()}
 
-        {/* Hourly price chart */}
-        <div className="p-3 border-b border-border">
-          <p className="text-xs text-muted-foreground mb-2">Hourly price{hourlyPriceDays.length ? `, ${hourlyPriceDays.map(dayLabel).join(' and ')}` : ''} (€/MWh, CET)</p>
-          {powerLoading ? (
-            <Placeholder />
-          ) : hourlyPriceData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={120}>
-              <LineChart data={hourlyPriceData} margin={{ top: 4, right: 4, bottom: 4, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} ticks={hourTicks(hourlyPriceData, 6)} tickFormatter={clockLabel} tick={{ fontSize: 9, fill: '#64748b' }} tickLine={false} />
-                <YAxis tick={{ fontSize: 9, fill: '#64748b' }} tickLine={false} width={36} />
-                <Tooltip
-                  contentStyle={{ background: '#0f1117', border: '1px solid #1e293b', fontSize: 10 }}
-                  labelFormatter={(t) => clockLabel(Number(t))}
-                  formatter={(v) => {
-                    const n = typeof v === 'number' ? v : null
-                    return n != null ? [`${n.toFixed(1)} €/MWh`] : ['--']
-                  }}
-                />
-                <Line type="monotone" dataKey="price" stroke={priceColor} strokeWidth={1.5} dot={false} name="Price" />
-              </LineChart>
-            </ResponsiveContainer>
-          ) : (
-            <NoData />
-          )}
-        </div>
-
         {/* Price heatmap: 8d x 24h */}
         {!powerLoading && priceHeatmapRows.length > 0 && (
           <div className="p-3 border-b border-border">
-            <p className="text-xs text-muted-foreground mb-2">Price by hour, last 8 days (CET, hover for the price)</p>
+            <p className="text-xs text-muted-foreground mb-2">Last 8 days by hour (CET). Dark is cheap and bright is dear for this zone.</p>
             <PriceHeatmap rows={priceHeatmapRows} />
-          </div>
-        )}
-
-        {/* 24h price profile: avg by hour-of-day over 90 days */}
-        {profileData && profileData.rows.length > 0 && (
-          <div className="p-3 border-b border-border">
-            <p className="text-xs text-muted-foreground mb-2">
-              Avg. hourly profile - 90 days (CET)
-            </p>
-            <HourlyProfileChart rows={profileData.rows} />
-          </div>
-        )}
-
-        {/* Seasonal price patterns */}
-        {seasonalityData && (
-          <div className="p-3 border-b border-border">
-            <p className="text-xs text-muted-foreground mb-2">Price seasonality - 2yr avg (€/MWh)</p>
-            <SeasonalityCharts dow={seasonalityData.dow} monthly={seasonalityData.monthly} />
           </div>
         )}
 
@@ -597,10 +565,17 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
           </div>
         )}
 
+        {hydroCountry && hydroData && (
+          <div className="p-3">
+            <HydroReservoirSection data={hydroData} country={hydroCountry} />
+          </div>
+        )}
+
         </> /* end generation tab */}
 
-        {/* ---- PRICE TAB (continued: historical charts) ---- */}
-        {activeTab === 'price' && <>
+        {/* ---- HISTORY TAB ---- */}
+        {activeTab === 'history' && <>
+
 
         {/* Calendar heatmap - 52 weeks of daily base price */}
         {allDaily.length >= 14 && (
@@ -664,21 +639,23 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
           )}
         </div>
 
+        {/* Seasonal price patterns */}
+        {seasonalityData && (
+          <div className="p-3 border-b border-border">
+            <p className="text-xs text-muted-foreground mb-2">Price seasonality - 2yr avg (€/MWh)</p>
+            <SeasonalityCharts dow={seasonalityData.dow} monthly={seasonalityData.monthly} />
+          </div>
+        )}
+
         {/* Duck curve: monthly peak vs off-peak spread trend */}
         {allDaily.length > 30 && <DuckCurveChart daily={allDaily} />}
 
         {/* 30-day price correlation with other zones */}
         {corrData && <ZoneCorrelationChart zone={zone} rows={corrData.rows} />}
 
-        </> /* end price tab continued */}
+        </> /* end history tab */}
       </div>
 
-      {/* Hydro reservoir section - visible in both tabs for hydro-reporting zones */}
-      {hydroCountry && hydroData && (
-        <div className="px-3 pb-3">
-          <HydroReservoirSection data={hydroData} country={hydroCountry} />
-        </div>
-      )}
     </div>
   )
 }
@@ -768,6 +745,7 @@ function FuelLegend({ fuels }: { fuels: string[] }) {
 }
 
 function PriceHeatmap({ rows }: { rows: HeatmapRow[] }) {
+  const color = useMemo(() => priceScale(rows.flatMap((r) => r.cells).filter((v): v is number => v != null)).color, [rows])
   if (rows.length === 0) return null
   return (
     <div>
@@ -795,7 +773,7 @@ function PriceHeatmap({ rows }: { rows: HeatmapRow[] }) {
                 className="flex-1 rounded-sm"
                 style={{
                   height: 10,
-                  backgroundColor: price != null ? powerPriceColor(price) : '#1e293b',
+                  backgroundColor: price != null ? color(price) : '#1e293b',
                 }}
                 title={price != null ? `${String(h).padStart(2, '0')}:00  ${price.toFixed(1)} €/MWh` : `${String(h).padStart(2, '0')}:00  --`}
               />
@@ -838,7 +816,7 @@ function SeasonalityCharts({ dow, monthly }: { dow: DowPoint[]; monthly: MonthPo
             />
             <Bar dataKey="avg_eur" radius={[2, 2, 0, 0]}>
               {sortedDow.map((d) => (
-                <rect key={d.dow} fill={isWeekend(d) ? WEEKEND_COLOR : WEEKDAY_COLOR} />
+                <Cell key={d.dow} fill={isWeekend(d) ? WEEKEND_COLOR : WEEKDAY_COLOR} />
               ))}
             </Bar>
           </BarChart>
@@ -867,51 +845,6 @@ function SeasonalityCharts({ dow, monthly }: { dow: DowPoint[]; monthly: MonthPo
             <Bar dataKey="avg_eur" fill="#60a5fa" radius={[2, 2, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
-      </div>
-    </div>
-  )
-}
-
-function HourlyProfileChart({ rows }: { rows: HourlyProfilePoint[] }) {
-  const data = rows.map((r) => ({
-    h: `${r.hour.toString().padStart(2, '0')}`,
-    avg: r.avg_eur,
-    p25: r.p25_eur,
-    p75: r.p75_eur,
-    neg_pct: r.neg_pct,
-  }))
-
-  return (
-    <div>
-      <ResponsiveContainer width="100%" height={120}>
-        <ComposedChart data={data} margin={{ top: 2, right: 2, bottom: 2, left: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-          <XAxis dataKey="h" tick={{ fontSize: 8, fill: '#64748b' }} tickLine={false} interval={3} />
-          <YAxis tick={{ fontSize: 9, fill: '#64748b' }} tickLine={false} width={36} />
-          <Tooltip
-            contentStyle={{ background: '#0f1117', border: '1px solid #1e293b', fontSize: 10 }}
-            formatter={(v: unknown, name: unknown) => {
-              const n = typeof v === 'number' ? v : null
-              if (name === 'avg') return [n != null ? `${n.toFixed(1)} €/MWh` : '--', 'Avg']
-              if (name === 'p25') return [n != null ? `${n.toFixed(1)} €/MWh` : '--', 'P25']
-              if (name === 'p75') return [n != null ? `${n.toFixed(1)} €/MWh` : '--', 'P75']
-              return [n != null ? `${n.toFixed(1)}%` : '--', 'Neg %']
-            }}
-          />
-          {/* IQR band as faint area between p25 and p75 */}
-          <Area type="monotone" dataKey="p75" stroke="none" fill="#38bdf8" fillOpacity={0.12} legendType="none" />
-          <Area type="monotone" dataKey="p25" stroke="none" fill="#0f1117" fillOpacity={1} legendType="none" />
-          {/* Negative hours as faint red bars */}
-          <Bar dataKey="neg_pct" yAxisId="neg" fill="#f87171" opacity={0.35} legendType="none" />
-          <YAxis yAxisId="neg" orientation="right" tick={{ fontSize: 8, fill: '#f8717160' }} tickLine={false} width={28} tickFormatter={(v) => `${v}%`} />
-          <Line type="monotone" dataKey="avg" stroke="#38bdf8" strokeWidth={1.5} dot={false} name="avg" />
-          <ReferenceLine y={0} stroke="#475569" strokeDasharray="2 2" strokeWidth={1} />
-        </ComposedChart>
-      </ResponsiveContainer>
-      <div className="flex gap-3 mt-0.5 text-xs text-muted-foreground">
-        <div className="flex items-center gap-1"><div className="w-3 h-0.5 bg-sky-400" /><span>Avg price</span></div>
-        <div className="flex items-center gap-1"><div className="w-3 h-2 bg-sky-400/15 rounded-sm" /><span>IQR band</span></div>
-        <div className="flex items-center gap-1"><div className="w-3 h-2 bg-red-400/35 rounded-sm" /><span>Neg. hour %</span></div>
       </div>
     </div>
   )
@@ -1221,12 +1154,12 @@ function PriceCalendarHeatmap({ daily }: { daily: { price_date: string; base_eur
   if (currentWeek.length > 0) weeks.push(currentWeek)
 
   const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
-  const CELL = 9
+  const CELL = 8
   const GAP = 1
 
   return (
     <div className="overflow-x-auto">
-      <div style={{ display: 'grid', gridTemplateColumns: `18px repeat(${weeks.length}, ${CELL}px)`, gap: 0 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: `14px repeat(${weeks.length}, minmax(0, 1fr))`, gap: 0 }}>
         {/* Day labels column */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: GAP }}>
           <div style={{ height: 12 }} />
@@ -1250,7 +1183,7 @@ function PriceCalendarHeatmap({ daily }: { daily: { price_date: string; base_eur
                     key={di}
                     title={cell ? `${cell.date}: ${price != null ? `${price.toFixed(0)} €/MWh` : 'no data'}` : ''}
                     style={{
-                      width: CELL,
+                      marginRight: GAP,
                       height: CELL,
                       backgroundColor: cell ? cellColor(price) : 'transparent',
                       borderRadius: 1.5,

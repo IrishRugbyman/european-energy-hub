@@ -55,6 +55,8 @@ export function freshnessNotice(
   meta: MetaResponse | undefined,
   dataset: DatasetKey,
   now: Date,
+  /** Which of the page's sources the note is about: a price map need not mention old generation. */
+  noteFor: (label: string) => boolean = () => true,
 ): FreshnessNotice {
   if (!meta) return { warning: null, note: null }
   const warnings: string[] = []
@@ -68,7 +70,7 @@ export function freshnessNotice(
   if (meta.freshness_error) warnings.push('The age of this data could not be checked')
   warnings.push(...sources.filter((s) => s.stale).map((s) => staleText(s, now)))
 
-  const notes = sources.filter((s) => s.behind.length > 0).map((s) => behindText(s, now))
+  const notes = sources.filter((s) => s.behind.length > 0 && noteFor(s.label)).map((s) => behindText(s, now))
   return {
     warning: warnings.length ? `${warnings.join('. ')}.` : null,
     note: notes.length ? `Earlier data for some zones. ${notes.join('. ')}.` : null,

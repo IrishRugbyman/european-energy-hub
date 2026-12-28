@@ -308,6 +308,14 @@ export interface PowerMapResponse {
   rows: PowerLatestRow[]
 }
 
+export interface PowerHourlyMapResponse {
+  as_of: string | null
+  /** UTC hours, "2026-12-29T17:00:00Z". */
+  hours: string[]
+  /** One value per entry of `hours`. */
+  zones: Record<string, (number | null)[]>
+}
+
 export interface PowerHourlyPoint {
   ts: string
   price_eur_mwh: number | null
@@ -2037,6 +2045,7 @@ export const api = {
   powerBorderFlows: (fz: string, tz: string) => get<BorderFlowHistResponse>(`/power/border-flows/${fz}/${tz}`),
   powerZoneNetFlows: () => get<ZoneNetFlowsResponse>('/power/zone-net-flows'),
   powerDivergence: () => get<DivergenceResponse>('/power/divergence'),
+  powerHourlyMap: () => get<PowerHourlyMapResponse>('/power/hourly-map'),
   powerMap: () => get<PowerMapResponse>('/power/map'),
   powerCfMap: () => get<CfMapResponse>('/power/cf-map'),
   spreadsWindPriceAnalysis: (zone?: string) => get<WindPriceAnalysisResponse>(`/spreads/wind-price-analysis${zone ? `?zone=${zone}` : ''}`),

@@ -1,65 +1,9 @@
 import L from 'leaflet'
 import { useMap } from 'react-leaflet'
 import { useEffect, useRef } from 'react'
+import { ZONE_CENTROIDS } from '@/lib/zoneGeo'
 import { utilizationColor, priceDivergenceColor, zoneName } from '@/lib/scales'
 import type { CongestionRow, BorderFlowRow, DivergenceLatestRow } from '@/lib/api'
-
-const ZONE_CENTROIDS: Record<string, [number, number]> = {
-  // Core CWE + Alpine
-  'AT':      [47.5, 14.5],
-  'BE':      [50.5,  4.5],
-  'CH':      [46.8,  8.3],
-  'DE-LU':   [51.0, 10.0],
-  'FR':      [46.5,  2.5],
-  'NL':      [52.3,  5.3],
-  // Italian zones
-  'IT-NORD': [45.5, 10.5],
-  'IT-CNOR': [43.5, 11.0],
-  'IT-CSUD': [41.5, 14.5],
-  'IT-SUD':  [40.5, 16.5],
-  'IT-CALA': [38.9, 16.3],
-  'IT-SICI': [37.5, 14.0],
-  'IT-SARD': [40.1,  9.0],
-  // Norwegian zones
-  'NO-1':    [59.9, 10.8],  // Oslo / east Norway
-  'NO-2':    [58.5,  7.5],  // Kristiansand / southwest
-  'NO-3':    [62.5,  8.5],  // Molde / mid-west
-  'NO-4':    [68.5, 17.5],  // Tromsoe / north
-  'NO-5':    [60.5,  6.0],  // Bergen / west
-  // Swedish zones
-  'SE-1':    [65.5, 22.0],  // Luleaa / far north
-  'SE-2':    [62.5, 17.0],  // Sundsvall / north
-  'SE-3':    [59.5, 16.5],  // Stockholm / central
-  'SE-4':    [56.0, 14.0],  // Malmoe / south
-  // Danish zones
-  'DK-1':    [56.0,  9.5],  // Jutland / west
-  'DK-2':    [55.5, 12.0],  // Copenhagen / east
-  // Nordic and Baltic
-  'FI':      [64.0, 26.0],
-  'EE':      [58.5, 25.0],
-  'LV':      [56.8, 24.7],
-  'LT':      [55.9, 23.9],
-  // Western Europe
-  'IE-SEM':  [53.5, -7.5],
-  'ES':      [40.0, -3.7],
-  'PT':      [39.5, -8.0],
-  // Central and Eastern Europe
-  'PL':      [51.9, 19.4],
-  'CZ':      [49.7, 15.5],
-  'SK':      [48.7, 19.5],
-  'HU':      [47.2, 19.4],
-  'RO':      [45.9, 24.7],
-  'BG':      [42.7, 25.5],
-  'GR':      [38.5, 22.0],
-  'SI':      [46.1, 14.8],
-  'HR':      [45.1, 15.7],
-  // Western Balkans
-  'AL':      [41.1, 20.2],
-  'ME':      [42.8, 19.3],
-  'MK':      [41.6, 21.7],
-  'RS':      [44.0, 21.0],
-  'XK':      [42.6, 21.2],
-}
 
 export interface BorderKey {
   from: string
@@ -78,6 +22,9 @@ function bearing(from: [number, number], to: [number, number]): number {
   const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon)
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360
 }
+
+/** Gaps below this (€/MWh) are drawn but not labelled: the legend's lowest class. */
+const MIN_LABELLED_GAP = 5
 
 export type InterconnMode = 'congestion' | 'spread'
 
@@ -165,6 +112,15 @@ export function InterconnectionLayer({ congestion, flows, divergence, colorMode,
         ? 2 + (diffEur != null ? Math.min(Math.abs(diffEur) / 15, 2.5) : 0)
         : 2 + (bestUtil != null ? Math.min(bestUtil / 35, 2.5) : 0)
 
+      // Dark edge, so a line stands out from a zone of much the same colour
+      L.polyline([fromCoord, toCoord], {
+        color: '#0b0e14',
+        weight: weight + 2.5,
+        opacity: 0.75,
+        pane: 'overlayPane',
+        interactive: false,
+      }).addTo(group)
+
       // Main line
       const line = L.polyline([fromCoord, toCoord], {
         color,
@@ -250,26 +206,28 @@ export function InterconnectionLayer({ congestion, flows, divergence, colorMode,
 
       // Midpoint label: utilization % in congestion mode, spread EUR in spread mode
       const midLabel = colorMode === 'spread'
-        ? (diffEur != null ? `${diffEur >= 0 ? '+' : ''}${diffEur.toFixed(0)}€` : null)
+        ? (diffEur != null && Math.abs(diffEur) >= MIN_LABELLED_GAP ? `${diffEur >= 0 ? '+' : ''}${diffEur.toFixed(0)}€` : null)
         : (bestUtil != null ? `${bestUtil.toFixed(0)}%` : null)
 
       if (midLabel != null) {
         const mid: [number, number] = [(fromCoord[0] + toCoord[0]) / 2, (fromCoord[1] + toCoord[1]) / 2]
         const label = L.divIcon({
           html: `<div style="
-            background:rgba(15,23,42,0.88);
-            color:${color};
-            font-size:9px;
+            width:max-content;
+            transform:translate(-50%,-50%);
+            background:rgba(11,14,20,0.9);
+            color:#e2e8f0;
+            font-size:10px;
+            line-height:1.3;
             font-weight:600;
-            padding:1px 4px;
-            border-radius:2px;
+            padding:0 4px;
+            border-radius:3px;
             white-space:nowrap;
             pointer-events:none;
-            border:1px solid ${color}44;
-            box-shadow:0 1px 3px rgba(0,0,0,0.5);
+            border:1px solid ${color};
           ">${midLabel}</div>`,
           iconSize: [0, 0],
-          iconAnchor: [-2, 6],
+          iconAnchor: [0, 0],
           className: '',
         })
         L.marker(mid, { icon: label, interactive: false }).addTo(group)

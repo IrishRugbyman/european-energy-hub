@@ -247,6 +247,7 @@ from .schemas import (
     PortfolioZoneRow,
     PowerCorrelationResponse,
     PowerDailyPoint,
+    PowerHourlyMapResponse,
     PowerHourlyPoint,
     PowerLatestRow,
     PowerMapResponse,
@@ -1723,6 +1724,35 @@ def power_map():
     price_date = max((r.price_date for r in rows if r.price_date), default="")
     as_of = _meta_val("refreshed_at_power") or datetime.now(UTC).isoformat()
     return PowerMapResponse(as_of=as_of, price_date=price_date, rows=rows)
+
+
+@app.get("/api/power/hourly-map", response_model=PowerHourlyMapResponse)
+def power_hourly_map():
+    """Hourly day-ahead prices of all zones over the last 8 days, for the map's time bar.
+
+    ``hours`` are UTC instants with a "Z". Zones on quarter-hour prices are averaged to the hour.
+    """
+    df = db.query(
+        """
+        SELECT zone, date_trunc('hour', ts) AS h, AVG(price_eur_mwh) AS price
+        FROM power_hourly_recent
+        GROUP BY ALL
+        ORDER BY h
+        """
+    )
+    as_of = _meta_val("refreshed_at_power")
+    if df is None or df.empty:
+        return PowerHourlyMapResponse(as_of=as_of, hours=[], zones={})
+    wide = df.pivot(index="h", columns="zone", values="price")
+    wide = wide.reindex(pd.date_range(wide.index[0], wide.index[-1], freq="h"))
+    return PowerHourlyMapResponse(
+        as_of=as_of,
+        hours=[t.strftime("%Y-%m-%dT%H:%M:%SZ") for t in wide.index],
+        zones={
+            str(z): [None if pd.isna(v) else round(float(v), 1) for v in wide[z]]
+            for z in wide.columns
+        },
+    )
 
 
 @app.get("/api/power/zone/{zone_id}", response_model=PowerZoneResponse)

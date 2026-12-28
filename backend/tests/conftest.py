@@ -232,7 +232,8 @@ def _seed_db(path: str) -> None:
             )
 
     # Seed 8 days of hourly data
-    hourly_start = today - timedelta(days=8)
+    # A datetime: a date plus hours stays at midnight
+    hourly_start = datetime.combine(today - timedelta(days=8), datetime.min.time())
     for i in range(8 * 24):
         ts = f"{(hourly_start + timedelta(hours=i)).isoformat()}"
         for zone, base in [("DE-LU", 80.0), ("FR", 65.0)]:

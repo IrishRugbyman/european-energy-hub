@@ -235,6 +235,14 @@ class PowerMapResponse(BaseModel):
     rows: list[PowerLatestRow]
 
 
+class PowerHourlyMapResponse(BaseModel):
+    """Hourly mean prices of every zone, one value per entry of ``hours`` (null = not published)."""
+
+    as_of: str | None
+    hours: list[str]
+    zones: dict[str, list[float | None]]
+
+
 # Power zone detail
 
 

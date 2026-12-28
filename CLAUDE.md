@@ -4,7 +4,8 @@ Standalone live web app at **energy.lbzgiu.xyz**. The full page list is `NAV_ITE
 `frontend/src/lib/nav.ts`; the main pages are:
 **/gas** (EU gas storage choropleth, AGSI+), **/power** (unified power+generation choropleth - six metric
 modes: Price/Range/Neg-hrs/2yr-rank + Renewable%/Dominant-fuel; interconnections toggle; unified zone
-panel with price stats, fuel breakdown, 48h price chart, daily gen+RE% trend, daily price range;
+panel in tabs: the day by hour against another day or zone, history, generation; time bar over the last 8 delivery days;
+the view is in the URL;
 `/map` redirects to it), **/generation** (fuel mix, nuclear heat panel),
 **/spreads** (CSS/CDS/FSS spark/dark spread analytics), **/prices** (TTF/EUA/coal/HH commodity charts),
 **/imbalance** (German reBAP imbalance prices, Netztransparenz), the US cluster (/us-gas, /us-power,

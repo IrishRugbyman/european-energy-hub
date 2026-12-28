@@ -12,6 +12,8 @@ interface Props {
   showDates?: boolean
   /** Overlay only: extra classes, for a page with something else at the bottom of the map. */
   className?: string
+  /** Limits the note about zones that stop earlier to some sources. Warnings always show. */
+  noteFor?: (label: string) => boolean
 }
 
 function useMeta() {
@@ -19,10 +21,10 @@ function useMeta() {
 }
 
 /** Says when the data behind a page is older than it should be (lib/freshness.ts). */
-export function StaleBanner({ datasetKey, variant = 'overlay', showDates = false, className = '' }: Props) {
+export function StaleBanner({ datasetKey, variant = 'overlay', showDates = false, className = '', noteFor }: Props) {
   const data = useMeta()
   const [now] = useState(() => new Date())
-  const { warning, note } = freshnessNotice(data, datasetKey, now)
+  const { warning, note } = freshnessNotice(data, datasetKey, now, noteFor)
   const dates = showDates ? dataDatesText(data, datasetKey, now) : null
 
   if (variant === 'inline') {

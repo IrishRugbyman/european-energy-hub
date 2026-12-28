@@ -36,6 +36,16 @@ const oldCurve = source({
   stale: true,
 })
 
+const generation = source({
+  dataset: 'generation',
+  label: 'Generation',
+  behind: [
+    { name: 'MK', latest: '2026-12-08', age_days: 9 },
+    { name: 'DK-2', latest: '2026-11-04', age_days: 43 },
+    { name: 'DK-1', latest: '2026-11-04', age_days: 43 },
+  ],
+})
+
 describe('freshnessNotice', () => {
   it('old data under a refresh that ran today: warns with the date of the data', () => {
     expect(freshnessNotice(meta([source({}), oldCurve]), 'prices', NOW)).toEqual({
@@ -52,16 +62,14 @@ describe('freshnessNotice', () => {
     expect(freshnessNotice(meta([oldCurve]), 'gas', NOW).warning).toBeNull()
   })
 
+  it('leaves out the note, never the warning, of a source the view does not show', () => {
+    const none = () => false
+    expect(freshnessNotice(meta([generation]), 'generation', NOW).note).not.toBeNull()
+    expect(freshnessNotice(meta([generation]), 'generation', NOW, none).note).toBeNull()
+    expect(freshnessNotice(meta([oldCurve]), 'prices', NOW, none).warning).not.toBeNull()
+  })
+
   it('zones that stop earlier: a note grouped by day, oldest first, not a warning', () => {
-    const generation = source({
-      dataset: 'generation',
-      label: 'Generation',
-      behind: [
-        { name: 'MK', latest: '2026-12-08', age_days: 9 },
-        { name: 'DK-2', latest: '2026-11-04', age_days: 43 },
-        { name: 'DK-1', latest: '2026-11-04', age_days: 43 },
-      ],
-    })
     expect(freshnessNotice(meta([generation]), 'generation', NOW)).toEqual({
       warning: null,
       note: 'Earlier data for some zones. Generation: DK-1, DK-2 to 4 Nov; MK to 8 Dec.',

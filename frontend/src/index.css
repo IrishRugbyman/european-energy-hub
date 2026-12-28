@@ -61,3 +61,54 @@ body {
   color: var(--color-foreground);
   border-color: var(--color-border);
 }
+
+/* The value written on a map zone: light text with a dark halo, readable on every fill */
+.zone-value span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: #fff;
+  font: 600 12px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-shadow: 0 0 2px #0b0d12, 0 0 3px #0b0d12, 0 0 5px #0b0d12;
+}
+
+/* The hour slider of /power: the median curve behind it is the track */
+.hour-slider {
+  appearance: none;
+  background: transparent;
+  height: 2.25rem;
+  cursor: pointer;
+}
+.hour-slider::-webkit-slider-runnable-track {
+  height: 100%;
+  background: transparent;
+}
+.hour-slider::-webkit-slider-thumb {
+  appearance: none;
+  /* as wide as one hour, so it sits on the bar it selects */
+  width: calc(100% / var(--hours, 24));
+  height: 100%;
+  border-radius: 0.25rem;
+  background: hsl(200 80% 55% / 0.18);
+  border: 1px solid var(--color-primary);
+}
+.hour-slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: calc(100% / var(--hours, 24));
+  height: 100%;
+  border-radius: 0.25rem;
+  background: hsl(200 80% 55% / 0.18);
+  border: 1px solid var(--color-primary);
+}
+.hour-slider.is-average::-webkit-slider-thumb {
+  opacity: 0;
+}
+.hour-slider.is-average::-moz-range-thumb {
+  opacity: 0;
+}
+.hour-slider:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}

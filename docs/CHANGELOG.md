@@ -1,5 +1,20 @@
 # Energy Hub Changelog
 
+## 2026-12-28 - /power: the map hour by hour, a new layout, zones compared
+
+- Time bar under the price map: play a day, drag to an hour, step through the last 8 delivery days. New endpoint
+  `/api/power/hourly-map` (all zones on one gap-free UTC hour axis, 62 KB).
+- Price colours are eight classes with an equal share of that day's zone-hours, fixed while the hours play, dark to bright. The old fixed
+  scale put most of Europe in one or two colours. Prices below zero have their own colour. The value is printed on each zone.
+- Zone, compared zone, metric, day and hour are in the address, so a view can be shared; Back closes a zone.
+- One control bar and one line of facts replace the floating boxes. Border gaps, the widest gap and both tables follow the hour.
+- Zone panel in tabs (Price, History, Generation). It opens on the day by hour against the day before and the 90-day average, or against
+  another zone. DE-LU also shows the forecast desk's 80% range, issued before the auction.
+- A zone needs 75% of a day's hours for a day average. Great Britain's index is only known after delivery: its last full day is
+  shown with an asterisk and its date.
+- Fixed on the way: border labels had no width, weekday bars were black, the price calendar ran out of the panel.
+- The hourly test fixture put every hour at midnight (`date` + hours); it now has real hours.
+
 ## 2026-12-28 - /power: hours, dates, colours and borders that were wrong
 
 - Hourly prices sat on the wrong hour, by an amount that depended on the visitor: the API's zone-less UTC timestamps were read as

@@ -44,8 +44,10 @@ when the source lags.
 
 `/map` redirects to `/power`, which is the live unified price + generation dashboard.
 
-Route-level search params are validated in the route definition (`validateSearch` on
-`/power` for `?date=`), not parsed ad hoc in the component.
+Route-level search params are validated in the route definition, not parsed ad hoc in the
+component. `/power` keeps its whole view there (`lib/powerSearch.ts`: `date, metric, zone, vs, at`);
+return absent keys as explicit `undefined`, or the router keeps the raw value. The hour moves in
+local state and is written to the URL once it settles, because browsers limit `replaceState`.
 
 ## Data layer
 
@@ -83,8 +85,9 @@ IPCC `EMISSION_FACTORS`, and the `MapMetric` type. `island.ts` holds the gap-pre
 monthly rollup. `utils.ts` holds `cn`, the `DateWindow` cutoff helper and the `fmt*` family.
 
 - **Never hardcode a hex in a component** - import the scale function. The legend arrays in
-  `power.tsx` (`METRIC_CONFIG`) are the one hand-maintained mirror of the ramps: change a
-  threshold in `scales.ts` and change the legend in the same commit.
+  `lib/powerMetrics.ts` (`METRIC_CONFIG`) are the one hand-maintained mirror of the ramps: change a
+  threshold in `scales.ts` and change the legend in the same commit. The price metric is the
+  exception: `priceScale` in `lib/priceView.ts` builds colours and legend together from the day.
 - **vitest runs `environment: 'node'`.** A module under test must not import Leaflet or
   recharts, or the run dies on `window is not defined`. That is exactly why `MapMetric` /
   `isPriceMetric` / `noPriceFillFor` live in `scales.ts` rather than in `EuroMap.tsx`, and
@@ -107,6 +110,14 @@ rebuilding the layer. Everything outside the map is normal declarative React.
   displayAs ?? zone` and key data lookups and selection on `dataZone`**, not `zone`. No
   polygon currently sets `displayAs` (FR-COR stopped doing so when Corsica got its own
   identity), so a mismatch will not show up in testing.
+- **Day-ahead prices reach the map as one `PriceLayer`** (values, colour function, wording of the
+  moment), built in `power.tsx` from `/api/power/hourly-map` by `lib/priceView.ts`. The colour
+  classes belong to the delivery day, never to the hour, or playing a day would recolour a zone
+  whose price did not move. `older` holds zones shown at an earlier day (Great Britain).
+- Values printed on zones are markers placed by `lib/mapLabels.ts`, which drops the ones that would
+  overlap. Basemap place names show only under "Dominant fuel", which has no value to print.
+- Hours are delivery hours in CET for every zone: use `lib/deliveryTime.ts`, never `new Date(ts)` on
+  the API's zone-less timestamps.
 - No-price zones (`NO_PRICE_ZONES` in `scales.ts`, kept in sync with `ISLAND_ZONES` in
   `backend/analytics/island.py`) get `NO_PRICE_FILL` + a dashed stroke under price metrics
   only, and a tooltip that states the reason rather than the symptom. They must never render

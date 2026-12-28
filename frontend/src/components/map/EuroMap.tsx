@@ -1,7 +1,7 @@
 import L, { type Layer, type PathOptions, type LeafletMouseEvent } from 'leaflet'
 import { MapContainer, Pane, useMap } from 'react-leaflet'
 import { VectorBasemap } from '@/components/map/VectorBasemap'
-import { useEffect, useRef, type ReactNode, type MutableRefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type MutableRefObject } from 'react'
 import type { GeoJsonObject, Feature } from 'geojson'
 import {
   computeCarbonIntensity,
@@ -17,11 +17,28 @@ import {
   type MapMetric,
 } from '@/lib/scales'
 import type { PowerLatestRow, GenMapItem } from '@/lib/api'
+import { placeLabels, type LabelBox } from '@/lib/mapLabels'
+import { zoneLabel } from '@/lib/powerMetrics'
+import { ZONE_CENTROIDS } from '@/lib/zoneGeo'
 
 
 // MapMetric and isPriceMetric now live in lib/scales so they can be tested without
 // Leaflet. Re-exported here because that is where consumers already import them from.
 import { zoneColor } from '@/lib/zoneColor'
+
+/** What the price map shows: one hour or a day's average, in colours that hold for the whole day. */
+export interface PriceLayer {
+  values: Record<string, number | null>
+  color: (eur: number | null | undefined) => string
+  /** The moment in words, for the tooltip. */
+  when: string
+  /** One hour rather than a day's average. */
+  isHour: boolean
+  /** Zones whose price is from an earlier day than the others, with that day in words. */
+  older: Record<string, string>
+}
+
+const LOADING_FILL = '#1f2430'
 
 /**
  * Full path style for one zone. Single source of truth for the initial render, the
@@ -36,10 +53,13 @@ function zoneStyle(
   gen: GenMapItem | undefined,
   hydroVsAvg: number | null,
   isSelected: boolean,
+  prices: PriceLayer | null,
 ): PathOptions {
   const noPrice = hasNoPrice(zone) && isPriceMetric(metric)
   return {
-    fillColor: zoneColor(metric, power, gen, hydroVsAvg, zone),
+    fillColor: metric === 'price' && !noPrice
+      ? prices ? prices.color(prices.values[zone]) : LOADING_FILL
+      : zoneColor(metric, power, gen, hydroVsAvg, zone),
     fillOpacity: isSelected ? 0.95 : CHOROPLETH_FILL_OPACITY,
     color: isSelected ? '#38bdf8' : noPrice ? NO_PRICE_STROKE : CHOROPLETH_STROKE,
     weight: isSelected ? 2 : noPrice ? 1.5 : CHOROPLETH_STROKE_WIDTH,
@@ -53,10 +73,13 @@ function tooltipContent(
   gen: GenMapItem | undefined,
   metric: MapMetric,
   hydroVsAvg?: number | null,
+  prices?: PriceLayer | null,
 ): string {
   const name = zoneName(zone)
   const noPrice = hasNoPrice(zone)
-  const price = power?.base_eur != null ? `${power.base_eur.toFixed(0)} €/MWh` : null
+  const hourly = metric === 'price' && prices ? prices : null
+  const eur = hourly ? hourly.values[zone] : power?.base_eur
+  const price = eur != null ? `${eur.toFixed(0)} €/MWh` : null
   const re = gen?.renewable_pct != null ? `${gen.renewable_pct.toFixed(0)}% RE` : null
 
   const top3 = gen
@@ -90,6 +113,9 @@ function tooltipContent(
       case 'pct_rank':
         return power?.pct_rank_2yr != null ? `2yr rank: ${power.pct_rank_2yr.toFixed(0)}th pct` : ''
       case 'price': {
+        if (hourly && eur == null) return `No price published for ${hourly.when}`
+        if (hourly?.isHour) return hourly.when
+        if (hourly?.older[zone]) return `Latest price is from ${hourly.older[zone]}`
         const delta = power?.vs_30d_pct
         return delta != null ? `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}% vs 30d` : ''
       }
@@ -141,14 +167,19 @@ interface Props {
   selected: string | null
   onSelect: (zone: string | null) => void
   metric: MapMetric
+  /** Null while the hourly prices load. */
+  prices: PriceLayer | null
   children?: ReactNode
 }
 
-export function EuroMap({ powerByZone, genByZone, hydroByZone, selected, onSelect, metric, children }: Props) {
+export function EuroMap({ powerByZone, genByZone, hydroByZone, selected, onSelect, metric, prices, children }: Props) {
+  // The value takes the place of the country name; hovering still gives the full name.
+  const named = metric === 'dominant_fuel'
   return (
     <MapContainer
-      center={[54, 15]}
-      zoom={4}
+      bounds={[[34.8, -10.5], [68, 30]]}
+      zoomSnap={0.25}
+      zoomDelta={0.5}
       style={{ height: '100%', width: '100%' }}
       zoomControl={true}
       attributionControl={true}
@@ -161,10 +192,11 @@ export function EuroMap({ powerByZone, genByZone, hydroByZone, selected, onSelec
         selected={selected}
         onSelect={onSelect}
         metric={metric}
+        prices={prices}
       />
       {children}
       <Pane name="euro-labels" style={{ zIndex: 650, pointerEvents: 'none' }}>
-        <VectorBasemap part="labels" pane="euro-labels" />
+        {named && <VectorBasemap part="labels" pane="euro-labels" />}
       </Pane>
     </MapContainer>
   )
@@ -177,6 +209,7 @@ function EuroChoroLayer({
   selected,
   onSelect,
   metric,
+  prices,
 }: {
   powerByZone: Record<string, PowerLatestRow>
   genByZone: Record<string, GenMapItem>
@@ -184,8 +217,14 @@ function EuroChoroLayer({
   selected: string | null
   onSelect: (zone: string | null) => void
   metric: MapMetric
+  prices: PriceLayer | null
 }) {
   const map = useMap()
+  const [geoReady, setGeoReady] = useState(false)
+  const onSelectRef = useRef(onSelect)
+  const pricesRef = useRef<PriceLayer | null>(prices)
+  useEffect(() => { onSelectRef.current = onSelect }, [onSelect])
+  useEffect(() => { pricesRef.current = prices }, [prices])
   const geoRef = useRef<L.GeoJSON | null>(null)
   const selectedRef = useRef<string | null>(selected)
   const metricRef = useRef<MapMetric>(metric)
@@ -213,9 +252,10 @@ function EuroChoroLayer({
       .then((geo: GeoJsonObject) => {
         if (cancelled) return
         if (geoRef.current) map.removeLayer(geoRef.current)
-        const layer = createLayer(geo, powerRef, genRef, hydroRef, selectedRef, metricRef, onSelect)
+        const layer = createLayer(geo, powerRef, genRef, hydroRef, selectedRef, metricRef, pricesRef, (z) => onSelectRef.current(z))
         layer.addTo(map)
         geoRef.current = layer
+        setGeoReady(true)
       })
       .catch(console.error)
     return () => { cancelled = true }
@@ -237,10 +277,49 @@ function EuroChoroLayer({
           genByZone[dataZone],
           hydroByZone[dataZone] ?? null,
           dataZone === selected,
+          prices,
         ),
       )
     })
-  }, [powerByZone, genByZone, hydroByZone, selected, metric])
+  }, [powerByZone, genByZone, hydroByZone, selected, metric, prices])
+
+  // The value written on each zone that has room for it, placed again after every zoom.
+  useEffect(() => {
+    if (!geoReady || !geoRef.current) return
+    const group = L.layerGroup().addTo(map)
+    const draw = () => {
+      group.clearLayers()
+      const boxes: LabelBox[] = []
+      const text: Record<string, string> = {}
+      geoRef.current?.eachLayer((layer: Layer) => {
+        const zone: string = (layer as L.Path & { feature?: Feature }).feature?.properties?.['zone'] ?? ''
+        const at = ZONE_CENTROIDS[zone]
+        const value = zoneLabel(metric, prices?.values[zone], powerByZone[zone], genByZone[zone], hydroByZone[zone])
+        if (!at || value == null) return
+        const label = metric === 'price' && prices?.older[zone] ? `${value}*` : value
+        const b = (layer as L.Polygon).getBounds()
+        const nw = map.latLngToLayerPoint(b.getNorthWest())
+        const se = map.latLngToLayerPoint(b.getSouthEast())
+        const { x, y } = map.latLngToLayerPoint(at)
+        text[zone] = label
+        boxes.push({ id: zone, x, y, w: label.length * 7 + 4, h: 15, area: (se.x - nw.x) * (se.y - nw.y) })
+      })
+      for (const zone of placeLabels(boxes)) {
+        L.marker(ZONE_CENTROIDS[zone], {
+          interactive: false,
+          keyboard: false,
+          pane: 'euro-labels',
+          icon: L.divIcon({ className: 'zone-value', iconSize: [0, 0], html: `<span>${text[zone]}</span>` }),
+        }).addTo(group)
+      }
+    }
+    draw()
+    map.on('zoomend', draw)
+    return () => {
+      map.off('zoomend', draw)
+      group.remove()
+    }
+  }, [map, geoReady, metric, prices, powerByZone, genByZone, hydroByZone])
 
   return null
 }
@@ -252,6 +331,7 @@ function createLayer(
   hydroRef: MutableRefObject<Record<string, number | null>>,
   selectedRef: MutableRefObject<string | null>,
   metricRef: MutableRefObject<MapMetric>,
+  pricesRef: MutableRefObject<PriceLayer | null>,
   onSelect: (zone: string | null) => void,
 ): L.GeoJSON {
   return L.geoJSON(geo, {
@@ -265,6 +345,7 @@ function createLayer(
         genRef.current[dataZone],
         hydroRef.current[dataZone] ?? null,
         dataZone === selectedRef.current,
+        pricesRef.current,
       )
     },
     onEachFeature: (feature: Feature, layer: Layer) => {
@@ -283,7 +364,7 @@ function createLayer(
           L.popup({ closeButton: false })
             .setLatLng(e.latlng)
             .setContent(
-              tooltipContent(zone, powerRef.current[dataZone], genRef.current[dataZone], metricRef.current, hydroRef.current[dataZone] ?? null),
+              tooltipContent(zone, powerRef.current[dataZone], genRef.current[dataZone], metricRef.current, hydroRef.current[dataZone] ?? null, pricesRef.current),
             )
             .openOn(m)
         },
@@ -298,6 +379,7 @@ function createLayer(
               genRef.current[dataZone],
               hydroRef.current[dataZone] ?? null,
               dataZone === selectedRef.current,
+              pricesRef.current,
             ),
           )
           // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -3,6 +3,7 @@
 import math
 from datetime import date, timedelta
 
+import duckdb
 import pytest
 
 
@@ -84,6 +85,33 @@ def test_power_map(client):
     for row in data["rows"]:
         assert row["base_eur"] is not None
         assert row["base_eur"] > 0
+
+
+def test_power_hourly_map_aligns_zones_on_utc_hours(client):
+    data = client.get("/api/power/hourly-map").json()
+    assert set(data["zones"]) == {"DE-LU", "FR"}
+    assert len(data["hours"]) == 8 * 24
+    assert all(len(v) == len(data["hours"]) for v in data["zones"].values())
+    # The fixture's price is base + (hour % 24 - 12) * 3, starting at 00:00.
+    assert data["hours"][0].endswith("T00:00:00Z")
+    assert data["zones"]["DE-LU"][:3] == [44.0, 47.0, 50.0]
+    assert data["zones"]["FR"][23] == 98.0
+
+
+def test_power_hourly_map_averages_quarters_and_leaves_gaps_null(client, monkeypatch):
+    con = duckdb.connect()
+    con.execute("CREATE TABLE power_hourly_recent (zone VARCHAR, ts TIMESTAMP, price_eur_mwh REAL)")
+    con.execute(
+        """INSERT INTO power_hourly_recent VALUES
+        ('DE-LU', '2026-12-29 10:00', 10), ('DE-LU', '2026-12-29 10:15', 20),
+        ('DE-LU', '2026-12-29 10:30', 30), ('DE-LU', '2026-12-29 10:45', 42),
+        ('DE-LU', '2026-12-29 12:00', -3), ('FR', '2026-12-29 12:00', 7)"""
+    )
+    monkeypatch.setattr("app.main.db.query", lambda sql, *a: con.execute(sql).df())
+    monkeypatch.setattr("app.main._meta_val", lambda key: None)
+    data = client.get("/api/power/hourly-map").json()
+    assert data["hours"] == [f"2026-12-29T{h}:00:00Z" for h in (10, 11, 12)]
+    assert data["zones"] == {"DE-LU": [25.5, None, -3.0], "FR": [None, None, 7.0]}
 
 
 def test_power_zone_delu(client):
