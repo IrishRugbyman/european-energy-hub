@@ -14,6 +14,18 @@ import type {
 
 export const DESK_TZ = 'Europe/Berlin'
 
+/** Tabs of the page that have their own address; the power price one is the page without `?desk=`. */
+export type Desk = 'battery' | 'gas' | 'calls'
+
+/**
+ * The `?desk=` value, or an explicit `undefined`: the router keeps the raw value of a key that is
+ * left out, and an unknown tab name then shows an empty page.
+ */
+export function deskSearch(search: Record<string, unknown>): { desk?: Desk } {
+  const v = search.desk
+  return { desk: v === 'battery' || v === 'gas' || v === 'calls' ? v : undefined }
+}
+
 export interface ModelInfo {
   label: string
   desc: string

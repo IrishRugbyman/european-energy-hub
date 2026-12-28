@@ -19,6 +19,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { api, type TrackRecordBacktest, type TrackRecordLatestModel, type TrackRecordSummary } from '@/lib/api'
 import { CHART, SERIES, TOOLTIP_STYLE } from '@/lib/pricingTheme'
 import {
+  deskSearch,
   MODEL_COLORS,
   MODEL_INFO,
   backtestLabel,
@@ -39,6 +40,8 @@ import {
   pairedText,
 } from '@/lib/trackRecord'
 import { cn, fmt, fmtPct } from '@/lib/utils'
+import { BatteryRecord } from '@/components/track/BatteryRecord'
+import { ReserveRecord } from '@/components/track/ReserveRecord'
 import { GasStorageRecord } from '@/components/track/GasStorageRecord'
 import { HubCallsRecord } from '@/components/track/HubCallsRecord'
 import { HeatCallsRecord } from '@/components/track/HeatCallsRecord'
@@ -47,10 +50,9 @@ import { WhyThisForecast } from '@/components/track/WhyThisForecast'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 export const Route = createFileRoute('/track-record')({
-  // ?desk=gas opens the US gas storage record, ?desk=calls the hub's own calls; anything else
-  // is the power price one
-  validateSearch: (search: Record<string, unknown>): { desk?: 'gas' | 'calls' } =>
-    search.desk === 'gas' || search.desk === 'calls' ? { desk: search.desk } : {},
+  // ?desk=battery opens the paper battery, ?desk=gas the US gas storage record, ?desk=calls the hub's
+  // own calls; anything else is the power price one
+  validateSearch: deskSearch,
   component: TrackRecordPage,
 })
 
@@ -67,14 +69,21 @@ function TrackRecordPage() {
         <Tabs
           value={desk ?? 'power'}
           onValueChange={(v) =>
-            navigate({ search: v === 'gas' || v === 'calls' ? { desk: v } : {}, replace: true })
+            navigate({ search: deskSearch({ desk: v }), replace: true })
           }
         >
           <TabsList className="h-auto max-w-full flex-wrap justify-start">
             <TabsTrigger value="power">German power price</TabsTrigger>
+            <TabsTrigger value="battery">Paper battery</TabsTrigger>
             <TabsTrigger value="gas">US gas storage</TabsTrigger>
             <TabsTrigger value="calls">Hub calls</TabsTrigger>
           </TabsList>
+          <TabsContent value="battery" className="mt-4">
+            <div className="space-y-10">
+              <BatteryRecord />
+              <ReserveRecord />
+            </div>
+          </TabsContent>
           <TabsContent value="calls" className="mt-4">
             <div className="space-y-10">
               <HubCallsRecord />

@@ -1,5 +1,34 @@
 # Energy Hub Changelog
 
+## 2026-12-28 - /track-record: an unknown tab name no longer shows an empty page
+
+- `?desk=nonsense` selected no tab. The router keeps the raw value of a key that `validateSearch` leaves out, so `deskSearch`
+  (`lib/trackRecord.ts`) now returns `desk: undefined` explicitly and the price tab opens.
+
+## 2026-12-24 - /track-record: what the reserve battery earns when it is called
+
+- A card under the reserve strategies: profit from aFRR energy on top of `forecast_stack`, live, by backtest year and over the last 90 days,
+  with calls, refilling and wear apart, and the margin asked for the next day.
+- Table `track_record_reserve_energy`, field `energy` of `/api/track-record/battery-reserve`.
+
+## 2026-12-24 - /track-record: the reserve battery that bids on a price forecast
+
+- `forecast_stack` beside the other two reserve strategies: scores, running gain, logged days, and its plan by block above that of `stack`.
+- Scores are on the days settled for all four strategies; the day count of the first verdict stays on its own three.
+
+## 2026-12-24 - /track-record: the paper battery on the reserve auctions
+
+- Under the paper battery: `stack` and `fcr_all` beside the day-ahead battery, compared on the days settled for all three. The morning's
+  plan by block, live and backtest money, running gain, logged days.
+- `analytics/track_record_reserve.py` (two tables), `/api/track-record/battery-reserve`, `lib/reserveRecord.ts`.
+
+## 2026-12-24 - /track-record: paper battery tab
+
+- `?desk=battery`: the forecast desk's paper battery on the German day-ahead auction. The day's bids, profit per strategy, gain over
+  the 7-day average, logged days, and the backtest in its own columns and chart. Days without bids are counted up to the last refresh.
+- `analytics/track_record_battery.py` (three tables), `/api/track-record/battery`, `lib/batteryRecord.ts`. A failed build shows on the
+  page and does not stop the refresh.
+
 ## 2026-12-23 - The refresh fetches everything again, and says when a source keeps failing
 
 - Every run used the full 45-minute fetch budget: border capacities were cut and scheduled flows skipped. market-data now asks

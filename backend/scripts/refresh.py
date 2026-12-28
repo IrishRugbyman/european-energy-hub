@@ -60,8 +60,12 @@ from analytics.power import build_power_correlations, build_power_tables
 from analytics.spreads import build_spreads_tables
 from analytics.track_record import TABLE_SCHEMAS as TRACK_RECORD_SCHEMAS
 from analytics.track_record import build_track_record_tables, empty_tables
+from analytics.track_record_battery import TABLE_SCHEMAS as BATTERY_RECORD_SCHEMAS
+from analytics.track_record_battery import build_battery_record_tables
 from analytics.track_record_gas import TABLE_SCHEMAS as GAS_RECORD_SCHEMAS
 from analytics.track_record_gas import build_gas_record_tables
+from analytics.track_record_reserve import TABLE_SCHEMAS as RESERVE_RECORD_SCHEMAS
+from analytics.track_record_reserve import build_reserve_record_tables
 from analytics.us_gas import build_us_storage_tables
 from analytics.us_plants import build_us_plants_table
 from analytics.us_power import build_us_power_tables
@@ -267,6 +271,20 @@ def rebuild() -> None:
         gas_record_error = repr(exc)
         logger.warning(f"gas storage record failed, tables left empty: {exc!r}")
         gas_record_tables = {}
+    battery_record_error = ""
+    try:
+        battery_record_tables = build_battery_record_tables()
+    except Exception as exc:
+        battery_record_error = repr(exc)
+        logger.warning(f"battery record failed, tables left empty: {exc!r}")
+        battery_record_tables = {}
+    reserve_record_error = ""
+    try:
+        reserve_record_tables = build_reserve_record_tables()
+    except Exception as exc:
+        reserve_record_error = repr(exc)
+        logger.warning(f"reserve battery record failed, tables left empty: {exc!r}")
+        reserve_record_tables = {}
 
     logger.info("Building cross-border flows from market_data (PostgreSQL)...")
     flows_tables = build_flows_tables()
@@ -332,6 +350,8 @@ def rebuild() -> None:
         _write_hedge(conn, hedge_tables)
         _write_track_record(conn, track_record_tables)
         _write_track_record(conn, gas_record_tables, GAS_RECORD_SCHEMAS)
+        _write_track_record(conn, battery_record_tables, BATTERY_RECORD_SCHEMAS)
+        _write_track_record(conn, reserve_record_tables, RESERVE_RECORD_SCHEMAS)
         _write_flows(conn, flows_tables)
         _write_generation(conn, generation_tables)
         _write_island(conn, island_tables)
@@ -387,6 +407,14 @@ def rebuild() -> None:
         conn.execute(
             "INSERT OR REPLACE INTO meta VALUES (?, ?)",
             ["track_record_gas_build_error", gas_record_error],
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+            ["track_record_battery_build_error", battery_record_error],
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+            ["track_record_reserve_build_error", reserve_record_error],
         )
         conn.execute("COMMIT")
     except Exception:

@@ -1,14 +1,16 @@
 # CLAUDE.md - European Energy Hub
 
-Standalone live web app at **energy.lbzgiu.xyz**. Five dashboards (plus **/track-record**, the forecast desk's live record, under Tools):
-**/gas** (EU gas storage choropleth, AGSI+), **/map** (unified power+generation choropleth - six metric
+Standalone live web app at **energy.lbzgiu.xyz**. The full page list is `NAV_ITEMS` in
+`frontend/src/lib/nav.ts`; the main pages are:
+**/gas** (EU gas storage choropleth, AGSI+), **/power** (unified power+generation choropleth - six metric
 modes: Price/Range/Neg-hrs/2yr-rank + Renewable%/Dominant-fuel; interconnections toggle; unified zone
-panel with price stats, fuel breakdown, 48h price chart, daily gen+RE% trend, daily price range),
+panel with price stats, fuel breakdown, 48h price chart, daily gen+RE% trend, daily price range;
+`/map` redirects to it), **/generation** (fuel mix, nuclear heat panel),
 **/spreads** (CSS/CDS/FSS spark/dark spread analytics), **/prices** (TTF/EUA/coal/HH commodity charts),
-**/imbalance** (German reBAP imbalance prices, Netztransparenz), **/hedge** (TTF hedging-policy
-backtest for an industrial consumer, under Tools), plus the US cluster (/us-gas, /us-power,
-/us-plants). The unified map lives at **/power**; `/map` redirects to it. `/generation` is its own
-route. Sister site to freight.lbzgiu.xyz, same stack and conventions.
+**/imbalance** (German reBAP imbalance prices, Netztransparenz), the US cluster (/us-gas, /us-power,
+/us-plants), and under Tools **/pricing**, **/vol-surface**, **/hedge** (TTF hedging-policy backtest for
+an industrial consumer) and **/track-record** (the forecast desk's live record).
+Sister site to freight.lbzgiu.xyz, same stack and conventions.
 
 Each half has its own CLAUDE.md with the detail that belongs to it - read the one for the side you
 are working on: [`backend/CLAUDE.md`](backend/CLAUDE.md) (build-time vs frozen analytics, the
@@ -21,12 +23,10 @@ imperative map layer, what has to live in `lib/` to stay testable).
 snapshot, into `frozen_*` tables; the API replays them and every such panel shows its `as_of`
 and `built_at`. Changing a model needs a refresh, not only a restart. See backend/CLAUDE.md.
 
-**Data source: PostgreSQL `market_data`, NOT commo.duckdb.** Following the repo-wide
-DuckDB -> PostgreSQL migration (2026-06-13), `refresh.py` and the `analytics/` modules read
-from the `market_data` PostgreSQL database via the market-data `loaders/` package
-(`get_read_conn()` / `_query()`, DSN `postgresql:///market_data`). They do NOT open commo.duckdb
-(which is deleted; only a legacy backup ever existed). Only the *output* DB, `energy_hub.duckdb`,
-is still DuckDB - it is precomputed by `refresh.py` and served read-only by the API.
+**Data source: PostgreSQL `market_data`.** `refresh.py` and the `analytics/` modules read it through
+the market-data `loaders/` package (`get_read_conn()` / `_query()`, DSN `postgresql:///market_data`).
+Only the *output* DB, `energy_hub.duckdb`, is DuckDB: it is precomputed by `refresh.py` and served
+read-only by the API.
 
 ## Key paths
 
@@ -36,12 +36,12 @@ is still DuckDB - it is precomputed by `refresh.py` and served read-only by the 
 | `backend/scripts/refresh.py` | Rebuilds energy_hub.duckdb from the `market_data` PostgreSQL DB |
 | `backend/analytics/` | gas.py, power.py, spreads.py, flows.py, generation.py, frozen.py (model freeze pass), track_record.py (forecast-desk ledger + backtest tables) |
 | `backend/data/energy_hub.duckdb` | Precomputed read-only DB served by API |
-| `frontend/src/routes/` | gas.tsx, power.tsx (the unified map), generation.tsx, spreads.tsx, prices.tsx, imbalance.tsx, us-*.tsx; map.tsx redirects to /power |
+| `frontend/src/routes/` | One file per page; power.tsx is the unified map, map.tsx redirects to it. The page list is `NAV_ITEMS` in `frontend/src/lib/nav.ts` |
 | `frontend/src/components/map/` | EuroMap.tsx (unified choropleth, MapMetric), UnifiedZonePanel.tsx |
 | `frontend/public/geo/` | countries.geojson (GISCO 1:3M), bidding_zones.geojson (EM-contrib) |
 | `nginx-energy.conf` | Production nginx config (TLS) |
-| `energy-api.service` | systemd unit, :8004 |
-| `energy-refresh.service/.timer` | Twice-daily refresh (13:45 + 20:15 UTC) |
+| `backend/energy-api.service` | systemd unit, :8004 |
+| `backend/energy-refresh.service`, `.timer` | Twice-daily refresh (13:45 + 20:15 UTC) |
 
 Knowledge card: ~/quant/docs/knowledge/q01-imbalance-direction.md
 Knowledge card: ~/quant/docs/knowledge/q02-da-price-forecast.md
@@ -56,7 +56,7 @@ sudo journalctl -u energy-api -n 50 --no-pager
 
 # Manual refresh (rebuild energy_hub.duckdb from PostgreSQL; --skip-ingest skips the fetch step)
 cd ~/quant/energy/backend
-.venv/bin/python scripts/refresh.py --skip-ingest
+heavy .venv/bin/python scripts/refresh.py --skip-ingest
 ```
 
 ## Stack
@@ -71,7 +71,7 @@ FastAPI + DuckDB + uv venv. Nginx + certbot TLS. Cloudflare proxy.
   the Elexon Market Index (EPEX short-term trades), not a day-ahead auction price, converted from
   GBP at the ECB fixing; generation mix from NESO. Reshaped into the ENTSO-E long formats by
   `analytics/gb.py` and capped at the ENTSO-E zones' last day so the map compares one day.
-- Forecast desk (`~/quant/forecast-desk`): the `forecast_ledger` (live, insert-only) and `forecast_backtest` tables in `market_data`, read through the market-data loaders by `analytics/track_record.py` for /track-record. No new fetcher. Live rows start with the desk's first `--commit` issue; until then the page shows only the stored backtest, labelled. Its US gas storage forecast (tab `?desk=gas`, weekly) has its own module, `analytics/track_record_gas.py`, and tables. The hub's own calls (tab `?desk=calls`, project `energy` on the same ledger) are issued by the refresh itself: `analytics/hub_calls.py`, `analytics/imbalance_calls.py` and `analytics/heat_calls.py`, `docs/PREREG-hub-calls*.md`.
+- Forecast desk (`~/quant/forecast-desk`): the `forecast_ledger` (live, insert-only) and `forecast_backtest` tables in `market_data`, read through the market-data loaders by `analytics/track_record.py` for /track-record. No new fetcher. Live rows and the stored backtest are shown side by side, labelled, never mixed. Its US gas storage forecast (tab `?desk=gas`, weekly) has its own module, `analytics/track_record_gas.py`, and tables. The hub's own calls (tab `?desk=calls`, project `energy` on the same ledger) are issued by the refresh itself: `analytics/hub_calls.py`, `analytics/imbalance_calls.py` and `analytics/heat_calls.py`, `docs/PREREG-hub-calls*.md`.
 - Netztransparenz (netztransparenz.de) - German reBAP imbalance prices (/imbalance), via the
   four TSOs' Daten-API (fetcher `rebap-de`). Not SMARD: the earlier SMARD module-4169 series was
   the DE/LU day-ahead price mislabelled as reBAP and has been purged. See the post-mortem in

@@ -5,6 +5,7 @@ import {
   backtestPairedText,
   blendShares,
   cumulativeCrps,
+  deskSearch,
   evidenceText,
   explainTerms,
   familyColor,
@@ -29,6 +30,19 @@ import {
   waterfall,
   waterfallDomain,
 } from './trackRecord'
+
+describe('deskSearch', () => {
+  it('keeps the tabs that have an address', () => {
+    for (const desk of ['battery', 'gas', 'calls']) expect(deskSearch({ desk })).toEqual({ desk })
+  })
+
+  // toStrictEqual: the key must be there. Left out, the router keeps the raw value and no tab opens.
+  it('clears an unknown, empty or missing tab name explicitly', () => {
+    for (const desk of ['nonsense', '', 'Battery', 1, null, undefined])
+      expect(deskSearch({ desk })).toStrictEqual({ desk: undefined })
+    expect(deskSearch({})).toStrictEqual({ desk: undefined })
+  })
+})
 
 describe('groupLatest', () => {
   const m = (...ids: string[]) => ids.map((model) => ({ model }))

@@ -1862,7 +1862,143 @@ export interface HubCallsResponse {
   recent: HubCallRow[]
 }
 
+export interface BatteryRecordPair {
+  strategy: string
+  buy_hour: string // HH:MM, German time
+  sell_hour: string
+  buy_eur: number | null // auction prices, null until settled
+  sell_eur: number | null
+  margin_eur: number | null // after wear and fees
+  filled: boolean | null
+}
+
+export interface BatteryRecordDay {
+  strategy: string
+  day: string
+  issued_at: string
+  status: 'pending' | 'settled' | 'no_observation'
+  eur: number | null
+  perfect_eur: number | null
+  n_bid: number
+  n_filled: number | null
+}
+
+export interface BatteryRecordScore {
+  source: 'live' | 'backtest'
+  strategy: string
+  first_day: string
+  last_day: string
+  n_days: number
+  eur_day: number
+  perfect_share: number | null
+  gap_day: number | null // EUR a day above the opponent, on the same days
+  gap_lo: number | null
+  gap_hi: number | null
+}
+
+export interface BatteryRecordPoint {
+  source: 'live' | 'backtest'
+  day: string
+  eur: number
+  opponent: number
+}
+
+export interface BatteryRecordResponse {
+  built_at: string | null
+  build_error: string | null
+  strategies: string[]
+  headline: string
+  opponent: string
+  verdict_days: number
+  min_paired_days: number
+  first_day: string | null
+  n_settled: number
+  n_pending: number
+  n_missed: number
+  latest_day: string | null
+  latest_pairs: BatteryRecordPair[]
+  recent: BatteryRecordDay[]
+  scores: BatteryRecordScore[]
+  curve: BatteryRecordPoint[]
+  backtest_run_id: string | null
+}
+
+export type ReserveStrategy = 'forecast_stack' | 'stack' | 'fcr_all' | 'day_ahead'
+
+export interface ReserveRecordDay {
+  strategy: ReserveStrategy
+  day: string
+  issued_at: string
+  status: 'pending' | 'settled' | 'no_observation'
+  eur: number | null
+  fcr: number | null
+  afrr: number | null
+  pairs: number | null
+  shift: number | null
+  n_fcr: number | null
+  n_afrr: number | null
+  sold: string[] // six blocks: FCR, aFRR or "-" (day-ahead)
+  pairs_logged: boolean | null
+}
+
+export interface ReserveRecordScore {
+  source: 'live' | 'backtest'
+  strategy: ReserveStrategy
+  first_day: string
+  last_day: string
+  n_days: number
+  eur_day: number
+  fcr_day: number
+  afrr_day: number
+  pairs_day: number
+  gap_day: number | null
+  gap_lo: number | null
+  gap_hi: number | null
+}
+
+export interface ReserveRecordPoint {
+  source: 'live' | 'backtest'
+  day: string
+  forecast_stack: number
+  stack: number
+  fcr_all: number
+  day_ahead: number
+}
+
+export interface ReserveEnergyDay {
+  source: 'live' | 'backtest'
+  day: string
+  status: 'pending' | 'settled' | 'no_observation'
+  margin: number | null // EUR/MWh asked above cost, null: never called
+  eur: number | null
+  income: number | null
+  refill: number | null
+  costs: number | null // wear, fees, charges
+  sold: number | null // MWh
+}
+
+export interface ReserveRecordResponse {
+  built_at: string | null
+  build_error: string | null
+  strategies: ReserveStrategy[]
+  opponent: ReserveStrategy
+  verdict_days: number
+  min_paired_days: number
+  first_day: string | null
+  n_compared: number
+  n_missed: number
+  latest_day: string | null
+  energy: ReserveEnergyDay[]
+  energy_verdict_days: number
+  recent: ReserveRecordDay[]
+  scores: ReserveRecordScore[]
+  curve: ReserveRecordPoint[]
+  backtest_run_id: string | null
+}
+
 export const api = {
+  trackRecordReserve: () => get<ReserveRecordResponse>('/track-record/battery-reserve'),
+  trackRecordBattery: () => get<BatteryRecordResponse>('/track-record/battery'),
   trackRecordHubCalls: () => get<HubCallsResponse>('/track-record/hub-calls'),
   trackRecordImbalanceCalls: () => get<ImbalanceCallsResponse>('/track-record/imbalance-calls'),
   trackRecordHeatCalls: () => get<HeatCallsResponse>('/track-record/heat-calls'),

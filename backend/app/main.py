@@ -16,6 +16,8 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 import pandas as pd
+from analytics import track_record_battery as tb
+from analytics import track_record_reserve as trs
 from analytics.freshness import assess
 from analytics.heat_calls import MIN_EVENTS as HEAT_MIN_EVENTS
 from analytics.hub_calls import MIN_SCORED as HC_MIN_SCORED
@@ -50,6 +52,11 @@ from .schemas import (
     BacktestModelStats,
     BacktestStats,
     BatteryHourlyPoint,
+    BatteryRecordDay,
+    BatteryRecordPair,
+    BatteryRecordPoint,
+    BatteryRecordResponse,
+    BatteryRecordScore,
     BatteryResponse,
     BatterySummary,
     BootstrapSharpeCI,
@@ -273,6 +280,11 @@ from .schemas import (
     ReMeritOrderBin,
     ReMeritOrderResponse,
     ReMeritOrderZone,
+    ReserveEnergyDay,
+    ReserveRecordDay,
+    ReserveRecordPoint,
+    ReserveRecordResponse,
+    ReserveRecordScore,
     ResidualMeanReversionResponse,
     ResidualMeanReversionRow,
     RollingCoefPoint,
@@ -2381,6 +2393,220 @@ def _gas_weeks(df: pd.DataFrame) -> list[GasRecordWeek]:
         )
         for r in df.itertuples(index=False)
     ]
+
+
+BATTERY_RECENT_DAYS = 30
+
+
+def _missed_days(days: pd.Series) -> int:
+    """Delivery days without a row, from the first logged one to the day of the snapshot, so a job that stopped shows."""
+    first, last = pd.Timestamp(days.min()), pd.Timestamp(days.max())
+    built = _meta_val("refreshed_at_track_record")
+    if built:
+        last = max(last, pd.Timestamp(built).tz_convert(tb.TZ).tz_localize(None).normalize())
+    return (last - first).days + 1 - days.nunique()
+
+
+def _battery_curve(days: pd.DataFrame) -> list[BatteryRecordPoint]:
+    """Daily profit of the headline and its opponent, live and backtest apart, settled days only."""
+    if days.empty:
+        return []
+    s = days[days["status"] == "settled"]
+    wide = s.pivot(index=["source", "day"], columns="strategy", values="eur")
+    if not {tb.HEADLINE, tb.OPPONENT} <= set(wide.columns):
+        return []
+    wide = wide[[tb.HEADLINE, tb.OPPONENT]].dropna().sort_index()
+    return [
+        BatteryRecordPoint(
+            source=source, day=str(pd.Timestamp(day).date()), eur=round(a, 2), opponent=round(b, 2)
+        )
+        for (source, day), a, b in zip(
+            wide.index, wide[tb.HEADLINE], wide[tb.OPPONENT], strict=True
+        )
+    ]
+
+
+@app.get("/api/track-record/battery", response_model=BatteryRecordResponse)
+def track_record_battery():
+    """The desk's paper battery: the latest bids, recent days, scores and daily profit.
+
+    Empty-but-valid before the first bid; ``build_error`` says when the build failed instead.
+    """
+    days = db.query("SELECT * FROM track_record_battery_days ORDER BY day DESC")
+    scores = db.query("SELECT * FROM track_record_battery_scores")
+    live = days[days["source"] == "live"] if not days.empty else days
+    main = live[live["strategy"] == tb.HEADLINE] if not live.empty else live
+    first = last = None
+    missed = 0
+    if not main.empty:
+        first, last = pd.Timestamp(main["day"].min()), pd.Timestamp(main["day"].max())
+        missed = _missed_days(main["day"])
+    pairs = db.query(
+        "SELECT * FROM track_record_battery_pairs WHERE day = "
+        "(SELECT max(day) FROM track_record_battery_pairs) ORDER BY buy_hour, sell_hour"
+    )
+    rank = {s: i for i, s in enumerate(tb.STRATEGIES)}
+    if not scores.empty:
+        scores = scores.sort_values("strategy", key=lambda c: c.map(rank), kind="stable")
+    recent = live
+    if not live.empty:
+        keep = sorted(live["day"].unique(), reverse=True)[:BATTERY_RECENT_DAYS]
+        recent = live[live["day"].isin(keep)]
+    run_id = db.scalar(
+        "SELECT max(run_id) FROM track_record_battery_days WHERE source = 'backtest'"
+    )
+    return BatteryRecordResponse(
+        built_at=_meta_val("refreshed_at_track_record"),
+        build_error=_meta_val("track_record_battery_build_error") or None,
+        strategies=list(tb.STRATEGIES),
+        headline=tb.HEADLINE,
+        opponent=tb.OPPONENT,
+        verdict_days=tb.VERDICT_DAYS,
+        min_paired_days=tb.MIN_PAIRED_DAYS,
+        first_day=None if first is None else str(first.date()),
+        n_settled=0 if main.empty else int((main["status"] == "settled").sum()),
+        n_pending=0 if main.empty else int((main["status"] == "pending").sum()),
+        n_missed=int(missed),
+        latest_day=None if last is None else str(last.date()),
+        latest_pairs=[
+            BatteryRecordPair(
+                strategy=str(r.strategy),
+                buy_hour=str(r.buy_hour),
+                sell_hour=str(r.sell_hour),
+                buy_eur=_float(r.buy_eur),
+                sell_eur=_float(r.sell_eur),
+                margin_eur=_float(r.margin_eur),
+                filled=None if pd.isna(r.filled) else bool(r.filled),
+            )
+            for r in pairs.itertuples(index=False)
+            if last is not None and pd.Timestamp(r.day) == last
+        ],
+        recent=[
+            BatteryRecordDay(
+                strategy=str(r.strategy),
+                day=str(pd.Timestamp(r.day).date()),
+                issued_at=str(r.issued_at),
+                status=str(r.status),
+                eur=_float(r.eur),
+                perfect_eur=_float(r.perfect_eur),
+                n_bid=int(r.n_bid),
+                n_filled=_tr_int(r.n_filled),
+            )
+            for r in recent.itertuples(index=False)
+        ],
+        scores=[
+            BatteryRecordScore(
+                source=str(r.source),
+                strategy=str(r.strategy),
+                first_day=str(pd.Timestamp(r.first_day).date()),
+                last_day=str(pd.Timestamp(r.last_day).date()),
+                n_days=int(r.n_days),
+                eur_day=float(r.eur_day),
+                **{
+                    k: _float(getattr(r, k))
+                    for k in ("perfect_share", "gap_day", "gap_lo", "gap_hi")
+                },
+            )
+            for r in scores.itertuples(index=False)
+        ],
+        curve=_battery_curve(days),
+        backtest_run_id=run_id,
+    )
+
+
+@app.get("/api/track-record/battery-reserve", response_model=ReserveRecordResponse)
+def track_record_battery_reserve():
+    """The paper battery on the reserve auctions, beside the day-ahead one on the same days.
+
+    Empty-but-valid before the first plan; ``build_error`` says when the build failed instead.
+    """
+    days = db.query("SELECT * FROM track_record_reserve_days ORDER BY day DESC, strategy")
+    scores = db.query("SELECT * FROM track_record_reserve_scores")
+    energy = db.query(
+        "SELECT *, wear + fees + charges AS costs FROM track_record_reserve_energy ORDER BY day"
+    )
+    live = days[days["source"] == "live"] if not days.empty else days
+    plans = live[live["strategy"] != trs.OPPONENT] if not live.empty else live
+    curve, n_compared = [], 0
+    if not days.empty:
+        done = days[days["status"] == "settled"]
+        wide = done.pivot(index=["source", "day"], columns="strategy", values="eur")
+        wide = wide.reindex(columns=list(trs.STRATEGIES)).sort_index()
+        both = wide[list(trs.BASE)].dropna()
+        n_compared = int((both.index.get_level_values("source") == "live").sum())
+        wide = wide.dropna()
+        curve = [
+            ReserveRecordPoint(
+                source=source,
+                day=str(pd.Timestamp(day).date()),
+                **{s: round(float(v), 2) for s, v in row.items()},
+            )
+            for (source, day), row in wide.iterrows()
+        ]
+    keep = sorted(plans["day"].unique(), reverse=True)[:BATTERY_RECENT_DAYS] if len(plans) else []
+    rank = {s: i for i, s in enumerate(trs.STRATEGIES)}
+    if not scores.empty:
+        scores = scores.sort_values("strategy", key=lambda c: c.map(rank), kind="stable")
+    money = ("eur", *trs.PARTS)
+    return ReserveRecordResponse(
+        built_at=_meta_val("refreshed_at_track_record"),
+        build_error=_meta_val("track_record_reserve_build_error") or None,
+        strategies=list(trs.STRATEGIES),
+        opponent=trs.OPPONENT,
+        verdict_days=trs.VERDICT_DAYS,
+        min_paired_days=trs.MIN_PAIRED_DAYS,
+        first_day=str(pd.Timestamp(plans["day"].min()).date()) if len(plans) else None,
+        n_compared=n_compared,
+        n_missed=_missed_days(plans["day"]) if len(plans) else 0,
+        latest_day=str(pd.Timestamp(plans["day"].max()).date()) if len(plans) else None,
+        energy=[
+            ReserveEnergyDay(
+                source=str(r.source),
+                day=str(pd.Timestamp(r.day).date()),
+                status=str(r.status),
+                **{
+                    k: _float(getattr(r, k))
+                    for k in ("margin", "eur", "income", "refill", "costs", "sold")
+                },
+            )
+            for r in energy.itertuples(index=False)
+        ],
+        energy_verdict_days=trs.ENERGY_VERDICT_DAYS,
+        recent=[
+            ReserveRecordDay(
+                strategy=str(r.strategy),
+                day=str(pd.Timestamp(r.day).date()),
+                issued_at=str(r.issued_at),
+                status=str(r.status),
+                **{k: _float(getattr(r, k)) for k in money},
+                n_fcr=_tr_int(r.n_fcr),
+                n_afrr=_tr_int(r.n_afrr),
+                sold=str(r.sold).split(",") if pd.notna(r.sold) else [],
+                pairs_logged=None if pd.isna(r.pairs_logged) else bool(r.pairs_logged),
+            )
+            for r in (live[live["day"].isin(keep)] if keep else live.iloc[:0]).itertuples(
+                index=False
+            )
+        ],
+        scores=[
+            ReserveRecordScore(
+                source=str(r.source),
+                strategy=str(r.strategy),
+                first_day=str(pd.Timestamp(r.first_day).date()),
+                last_day=str(pd.Timestamp(r.last_day).date()),
+                n_days=int(r.n_days),
+                **{
+                    k: float(getattr(r, k)) for k in ("eur_day", "fcr_day", "afrr_day", "pairs_day")
+                },
+                **{k: _float(getattr(r, k)) for k in ("gap_day", "gap_lo", "gap_hi")},
+            )
+            for r in scores.itertuples(index=False)
+        ],
+        curve=curve,
+        backtest_run_id=db.scalar(
+            "SELECT max(run_id) FROM track_record_reserve_days WHERE source = 'backtest'"
+        ),
+    )
 
 
 @app.get("/api/track-record/gas-storage", response_model=GasRecordResponse)

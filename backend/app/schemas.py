@@ -2712,6 +2712,138 @@ class GasRecordScore(BaseModel):
     dm_p: float | None  # None below min_paired_weeks
 
 
+class BatteryRecordPair(BaseModel):
+    strategy: str
+    buy_hour: str  # HH:MM, German time
+    sell_hour: str
+    buy_eur: float | None  # auction prices, None until settled
+    sell_eur: float | None
+    margin_eur: float | None  # after wear and fees
+    filled: bool | None
+
+
+class BatteryRecordDay(BaseModel):
+    strategy: str
+    day: str
+    issued_at: str
+    status: str  # pending | settled | no_observation
+    eur: float | None
+    perfect_eur: float | None  # the same battery with the prices known
+    n_bid: int
+    n_filled: int | None
+
+
+class BatteryRecordScore(BaseModel):
+    source: str  # live | backtest
+    strategy: str
+    first_day: str
+    last_day: str
+    n_days: int
+    eur_day: float
+    perfect_share: float | None
+    gap_day: float | None  # EUR a day above the opponent, on the same days
+    gap_lo: float | None  # 95% interval, None below min_paired_days
+    gap_hi: float | None
+
+
+class BatteryRecordPoint(BaseModel):
+    source: str
+    day: str
+    eur: float
+    opponent: float
+
+
+class BatteryRecordResponse(BaseModel):
+    built_at: str | None
+    build_error: str | None
+    strategies: list[str]
+    headline: str
+    opponent: str
+    verdict_days: int
+    min_paired_days: int
+    first_day: str | None
+    n_settled: int
+    n_pending: int
+    n_missed: int  # days without bids, from the first live day to the snapshot's
+    latest_day: str | None
+    latest_pairs: list[BatteryRecordPair]
+    recent: list[BatteryRecordDay]  # live, newest day first
+    scores: list[BatteryRecordScore]
+    curve: list[BatteryRecordPoint]
+    backtest_run_id: str | None
+
+
+class ReserveRecordDay(BaseModel):
+    strategy: str
+    day: str
+    issued_at: str
+    status: str  # pending | settled | no_observation
+    eur: float | None
+    fcr: float | None
+    afrr: float | None
+    pairs: float | None
+    shift: float | None  # charge for going between an empty and a half-full night
+    n_fcr: int | None
+    n_afrr: int | None  # aFRR blocks won
+    sold: list[str]  # six blocks: FCR, aFRR or "-" (day-ahead); empty for the day-ahead battery
+    pairs_logged: bool | None
+
+
+class ReserveRecordScore(BaseModel):
+    source: str
+    strategy: str
+    first_day: str
+    last_day: str
+    n_days: int
+    eur_day: float
+    fcr_day: float
+    afrr_day: float
+    pairs_day: float
+    gap_day: float | None  # EUR a day above the day-ahead battery, on the same days
+    gap_lo: float | None
+    gap_hi: float | None
+
+
+class ReserveRecordPoint(BaseModel):
+    source: str
+    day: str
+    forecast_stack: float
+    stack: float
+    fcr_all: float
+    day_ahead: float
+
+
+class ReserveEnergyDay(BaseModel):
+    source: str  # live | backtest
+    day: str
+    status: str  # pending | settled | no_observation
+    margin: float | None  # EUR/MWh asked above cost; None: it asked never to be called
+    eur: float | None  # after refilling, wear and fees
+    income: float | None  # paid for the calls, both directions
+    refill: float | None
+    costs: float | None  # wear, fees and charges
+    sold: float | None  # MWh discharged
+
+
+class ReserveRecordResponse(BaseModel):
+    built_at: str | None
+    build_error: str | None
+    strategies: list[str]
+    opponent: str
+    verdict_days: int
+    min_paired_days: int
+    first_day: str | None
+    n_compared: int  # days settled for the three strategies of the first verdict
+    n_missed: int  # days without a plan, from the first one to the snapshot's
+    latest_day: str | None
+    energy: list[ReserveEnergyDay]  # aFRR energy of forecast_stack, oldest day first
+    energy_verdict_days: int
+    recent: list[ReserveRecordDay]  # live, newest day first
+    scores: list[ReserveRecordScore]
+    curve: list[ReserveRecordPoint]
+    backtest_run_id: str | None
+
+
 class GasRecordResponse(BaseModel):
     built_at: str | None
     build_error: str | None

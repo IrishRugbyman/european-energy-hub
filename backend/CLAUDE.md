@@ -6,18 +6,19 @@ generation coverage) has been read; this file covers only what is specific to `b
 ## Shape of the tree
 
 ```
-app/          FastAPI service on :8004. main.py (~6.1k lines, 109 GET endpoints) +
-              schemas.py (~2.4k lines of pydantic response models) + db.py (the only
+app/          FastAPI service on :8004. main.py (every endpoint) +
+              schemas.py (pydantic response models) + db.py (the only
               DuckDB handle) + project_paths.py (ENERGY_DB override).
 analytics/    Two different kinds of module living in one directory - see below.
 scripts/      refresh.py (the batch job), update_readme.py (README headline numbers from the API,
-              run by hand after a refit) + build_us_*.py / calibrate_river_temp.py,
-              which are one-shot, run by hand, and write committed artefacts.
+              run by hand after a refit) + build_us_*.py / calibrate_river_temp.py / replay_*.py
+              (fetch_heat_replay.py feeds the heat one), run by hand, which write committed artefacts.
 tests/        pytest, TestClient + a session-scoped seeded temp DuckDB. conftest.py
               owns every fixture.
 data/         energy_hub.duckdb (+ .ts sidecar) written by refresh.py, never committed;
               us_ng_plants.json and analytics/wm_to_agsi.json ARE committed inputs.
-results/      calibration_river_temp.csv, output of the one-shot calibration script.
+results/      calibration_river_temp.csv and the hub-call replays (*_calls_backtest.csv), written
+              by the hand-run scripts above and committed.
 ```
 
 `app/main.py` is one module by design (single `app`, no routers), mirroring freight. A new
@@ -33,7 +34,7 @@ fits anything runs at build time, on the snapshot it is about to be served from.
 
 **Build-time** (`gas`, `lng`, `power`, `spreads`, `flows`, `generation`, `island`,
 `imbalance.build_imbalance_tables`, `congestion`, `gas_flows`, `divergence`, `hydro`,
-`hydro_balance`, `us_gas`, `us_power`, `us_plants`, `battery`, `heat_risk`, `heat_cuts`, `hedge`, `track_record`): called only by
+`hydro_balance`, `us_gas`, `us_power`, `us_plants`, `battery`, `heat_risk`, `heat_cuts`, `hedge`, `track_record`, `track_record_gas`): called only by
 `refresh.py`. They read the **PostgreSQL `market_data`** DB through the market-data loaders
 (`from loaders._base import get_read_conn, _query`) and return `dict[str, DataFrame]` that a
 `_write_*` helper in refresh.py persists. They must never touch energy_hub.duckdb.
@@ -167,9 +168,9 @@ Editing a model means editing that repo, then running a refresh.
 
 ```bash
 cd backend && uv sync --extra dev
-.venv/bin/python -m pytest -q
-.venv/bin/python -m pytest tests/test_island.py -q
-.venv/bin/python scripts/refresh.py --skip-ingest   # rebuild without the fetch step
+heavy .venv/bin/python -m pytest -q
+heavy .venv/bin/python -m pytest tests/test_island.py -q
+heavy .venv/bin/python scripts/refresh.py --skip-ingest   # rebuild without the fetch step
 ```
 
 `tests/conftest.py` seeds one temp DuckDB (`seeded_db`, session-scoped for speed) with DE,
@@ -230,11 +231,11 @@ noise first.
   `(prediction, outcome)` with `quant_lib.forecast` (`score_row`, `score_pairs`), never read from the
   ledger's `score` column (MF-D7). Live and backtest are never mixed; both pool hours over a model's
   own days, and the DM test pairs on shared days vs `naive_d1` once `MIN_PAIRED_DAYS` (20) are paired.
-  Today the live ledger holds no desk row: the endpoints answer empty-but-valid and the page says so.
+  When the ledger holds no desk row (a fresh database), the endpoints answer empty-but-valid and the page says so.
   A build failure is caught in refresh.py (empty tables, `meta.track_record_build_error` set, shown by
   the page) so it cannot take the refresh down. `models` are the constant `MODELS`; `/days` 404s on
   any other name. Tests: `tests/test_track_record.py`, fixtures in `tests/track_record_fixture.py`
-  (known offsets so bias and MAE are checked by hand; `empty_client` is the live state today).
+  (known offsets so bias and MAE are checked by hand; `empty_client` is a database with no desk row).
 - `analytics/hub_calls.py` (Phase 91, the hub's own calls on the forecast ledger) is the **third pass**
   of the refresh: `finish_snapshot(ENERGY_DB_TMP, power_daily)` runs after `freeze_snapshot` and before
   the swap. It issues the `/spreads` fair-value readings from `frozen_signal_posture` (project `energy`,
