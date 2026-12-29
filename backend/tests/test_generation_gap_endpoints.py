@@ -11,7 +11,7 @@ DAYS = 3
 
 @pytest.fixture()
 def eu_client(client, monkeypatch):
-    """Thirty zones over three days: DE-LU makes 40 GW, the others 2 GW each.
+    """Thirty zones over three days: DE-LU makes 60 GW, the others 2 GW each (1.7%).
 
     On the last day DE-LU has no solar (its total is unknown). On the day before the small zone
     Z01 has the same problem, which must not hide the day.
@@ -28,7 +28,7 @@ def eu_client(client, monkeypatch):
         day = first + timedelta(days=d)
         for i in range(30):
             zone = "DE-LU" if i == 0 else f"Z{i:02d}"
-            k = 20 if i == 0 else 1
+            k = 30 if i == 0 else 1
             unknown = (zone == "DE-LU" and d == 2) or (zone == "Z01" and d == 1)
             solar = None if unknown else 500.0 * k
             fuels = [0.0, 0.0, 1000.0 * k, 0.0, 0.0, 0.0, 0.0, 0.0, solar, 500.0 * k]
@@ -56,8 +56,8 @@ def test_eu_hourly_large_zone_unknown_ends_the_chart_there(eu_client):
     client, days = eu_client
     rows = client.get("/api/generation/eu/hourly").json()["rows"]
     assert [r["ts"][:10] for r in rows] == [days[0], days[0], days[1], days[1]]
-    assert rows[0]["solar"] == 49 * 500
-    assert rows[-1]["solar"] == 48 * 500  # the small zone's share is missing, the hour is kept
+    assert rows[0]["solar"] == 59 * 500
+    assert rows[-1]["solar"] == 58 * 500  # the small zone's share is missing, the hour is kept
 
 
 @pytest.mark.parametrize(
