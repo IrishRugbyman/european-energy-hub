@@ -130,11 +130,11 @@ def test_pivot_one_zone_gap_leaves_the_other_zone_alone():
 
 def _daily_long(share_last: float, days=20):
     dates = pd.date_range("2026-12-01", periods=days, freq="D").date
-    rows = [("DE-LU", d, "gas", 9000.0, 96) for d in dates]
-    rows += [("DE-LU", d, "solar", 1400.0, 96) for d in dates[:-1]]
+    rows = [("DE-LU", d, "gas", 9000.0, 96, 8000.0) for d in dates]
+    rows += [("DE-LU", d, "solar", 1400.0, 96, 0.01) for d in dates[:-1]]
     if share_last > 0:
-        rows.append(("DE-LU", dates[-1], "solar", 1400.0, int(96 * share_last)))
-    return pd.DataFrame(rows, columns=["zone", "gen_date", "tech", "mw", "n"])
+        rows.append(("DE-LU", dates[-1], "solar", 1400.0, int(96 * share_last), 0.01))
+    return pd.DataFrame(rows, columns=["zone", "gen_date", "tech", "mw", "n", "low"])
 
 
 def _all_unknown(gaps):
@@ -156,11 +156,40 @@ def test_pivot_daily_gap_judged_a_real_zero_is_zero():
     assert wide["total_mw"].iloc[-1] == 9000.0
 
 
-def test_pivot_daily_daylight_only_solar_is_not_a_gap():
+def test_pivot_daily_solar_without_night_rows_counts_the_night():
+    """FR, 22 Dec 2026: 3482 MW over the 44 quarter hours stored, 1596 over the day."""
     long = _daily_long(1.0)
-    long.loc[long["tech"] == "solar", "n"] = 40
+    long.loc[long["tech"] == "solar", ["mw", "n"]] = [3482.0, 44]
     wide = _pivot_and_merge_wind(long, "gen_date", probe=_all_unknown)
-    assert (wide["solar"] == 1400.0).all()
+    assert wide["solar"].tolist() == [pytest.approx(3482 * 44 / 96, abs=0.05)] * len(wide)
+    assert wide["total_mw"].iloc[-1] == pytest.approx(9000 + 3482 * 44 / 96, abs=0.05)
+
+
+def test_pivot_daily_solar_same_output_same_average_with_or_without_night_rows():
+    with_night = _daily_long(1.0)
+    without = with_night.copy()
+    solar = without["tech"] == "solar"
+    without.loc[solar, ["mw", "n"]] = [1400.0 * 96 / 40, 40]
+    a = _pivot_and_merge_wind(with_night, "gen_date", probe=_all_unknown)
+    b = _pivot_and_merge_wind(without, "gen_date", probe=_all_unknown)
+    assert a["renewable_pct"].tolist() == b["renewable_pct"].tolist()
+
+
+@pytest.mark.parametrize(
+    ("low", "expected"),
+    [
+        (7000.0, 9000.0),  # ran all day: the missing quarter was not published
+        (20.0, 7125.0),  # had stopped: the missing slots (20 of 96) are zero
+    ],
+)
+def test_pivot_daily_steady_fuel_with_a_hole(low, expected):
+    long = _daily_long(1.0)
+    long = pd.concat([long, long[long["tech"] == "gas"].assign(tech="coal")], ignore_index=True)
+    last = (long["tech"] == "gas") & (long["gen_date"] == long["gen_date"].max())
+    long.loc[last, ["n", "low"]] = [int(96 * 0.8), low]
+    wide = _pivot_and_merge_wind(long, "gen_date", probe=_all_unknown)
+    assert wide["gas"].iloc[-1] == pytest.approx(expected, rel=0.01)
+    assert wide["gas"].iloc[-2] == 9000.0
 
 
 def _rows(start: str, values: list[float]):

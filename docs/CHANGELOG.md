@@ -1,5 +1,19 @@
 # Energy Hub Changelog
 
+## 2026-12-29 - Daily solar averages count the night
+
+- Daily means were taken over the stored rows, and many zones have no solar row at night: solar was 1.3 to 2 times too high in
+  most zones (not in DE-LU, Spain, Sweden, Finland). `_whole_day_mean` counts the absent slots as zero, unless they are a gap.
+- Last 12 months, previously -> now: solar FR 6298 -> 4093 MW, IT-NORD 2740 -> 1498, PL 4508 -> 2615; renewable share FR 29.0 ->
+  26.3%, BE 50.6 -> 44.4%, IT-NORD 36.9 -> 31.1%, IT-CNOR 37.2 -> 27.7%, PL 35.0 -> 28.8%, GR 63.1 -> 57.1%.
+- Sum of the zones in 2025: solar 44.5 -> 34.5 GW, all fuels 355.6 -> 345.3 GW. All years since 2021 change alike, with the capacity
+  factors, carbon intensity, price correlations and merit-order bins built on them. DE-LU does not change.
+- Check: realised solar as a share of load is now near the day-ahead forecast's (FR 9.3 -> 5.9%, forecast 4.9%; BE 16.9 -> 10.3%,
+  forecast 8.4%; DE-LU 12.6%, forecast 12.5%).
+- `generation_forecast_daily` takes its realised shares from the same table. The published signals use the forecast and do not move; the
+  look-ahead comparison does (premium in Sharpe: FR -0.61 -> -0.84, IT-NORD -0.02 -> 0.26, others within 0.04).
+- Not changed: the 90-day solar forecast error on /generation is still averaged over the hours with a stored row.
+
 ## 2026-12-29 - Generation not published yet is no longer shown as 0 MW
 
 - German wind fell from 38 GW to 0 at 19:00 on 27 Dec and solar was 0 all day: the hours were not published yet. market-data's
@@ -12,7 +26,6 @@
 - Sums over Europe leave out an hour or day when the zones not fully published usually make over 2% of the total.
 - The zone panel shows the last complete day and names the fuels still to come; a stack with an unknown fuel breaks instead of dropping.
 - Known limit: Portugal's wind on 28 April 2025 (the blackout) counts as unknown, not zero.
-- Not changed: `generation_forecast_daily`, which the frozen models are fitted on, still reads absent as 0.
 
 ## 2026-12-28 - /power: the map hour by hour, a new layout, zones compared
 

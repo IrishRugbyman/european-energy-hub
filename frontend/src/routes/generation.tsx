@@ -396,7 +396,7 @@ function MonthlyFuelMixSeasonality({ rows }: { rows: MonthlyFuelMixRow[] }) {
         EU-34 fuel mix seasonality - monthly average share (2022+)
       </h2>
       <p className="text-xs text-muted-foreground mb-3">
-        Stacked % of total generation. Solar peaks Jun-Aug (~18%), wind peaks Jan-Feb (~21%). Nuclear is flat year-round (~24%).
+        Stacked % of total generation. Solar peaks Jun-Aug (~15%), wind peaks Dec-Feb (~21%). Nuclear is flat year-round (~22%).
       </p>
       <ResponsiveContainer width="100%" height={200}>
         <AreaChart data={chartData} margin={{ top: 4, right: 8, bottom: 4, left: 0 }} stackOffset="expand">

@@ -62,7 +62,7 @@ def build_generation_tables() -> dict[str, pd.DataFrame]:
     hourly_recent = _build_generation_hourly_recent()
     latest = _build_generation_latest_from_daily(daily)
     capacity_factors = _build_capacity_factors(daily)
-    forecast_daily = _build_generation_forecast_daily()
+    forecast_daily = _build_generation_forecast_daily(daily)
     return {
         "generation_daily": daily,
         "generation_hourly_recent": hourly_recent,
@@ -126,7 +126,7 @@ def _build_nuclear_lag(conn) -> pd.DataFrame | None:
     return nuc[["zone", "gen_date", "nuclear_lag1_gw"]]
 
 
-def _build_generation_forecast_daily() -> pd.DataFrame:
+def _build_generation_forecast_daily(daily: pd.DataFrame) -> pd.DataFrame:
     """Daily wind/solar penetration from the ENTSO-E day-ahead forecast (A69) and load.
 
     The fundamental fair-value signal (Phases 42-46) originally drove off *actual*
@@ -134,8 +134,9 @@ def _build_generation_forecast_daily() -> pd.DataFrame:
     look-ahead. This table provides the gate-closure analog: the published DA wind+solar
     forecast as a share of the DA load forecast, per zone per day. It also carries the
     realised (actual/actual-load) penetration on the same denominator so the two can be
-    compared like-for-like to quantify the look-ahead premium. All source series are read
-    from market_data via the loaders connection. Days are local delivery days
+    compared like-for-like to quantify the look-ahead premium. The realised output is the one of
+    ``daily`` (the generation_daily table); the other series are read from market_data via the
+    loaders connection. Days are local delivery days
     (Europe/Berlin, FP-D6), the same day as power_daily, not UTC days.
     """
     try:
@@ -147,15 +148,6 @@ def _build_generation_forecast_daily() -> pd.DataFrame:
             FROM power_generation_forecast
             WHERE forecast_type = 'DA'
               AND tech IN ('wind_onshore', 'wind_offshore', 'solar')
-            GROUP BY zone, gen_date, tech
-        """,
-        )
-        gen_act = _query(
-            conn,
-            """
-            SELECT zone, (ts AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Berlin')::DATE AS gen_date, tech, AVG(mw) AS mw
-            FROM power_generation_actual
-            WHERE tech IN ('wind_onshore', 'wind_offshore', 'solar')
             GROUP BY zone, gen_date, tech
         """,
         )
@@ -193,7 +185,10 @@ def _build_generation_forecast_daily() -> pd.DataFrame:
         return w[["zone", "gen_date", "wind_mw", "solar_mw"]]
 
     fc = _pivot_ws(gen_fc).rename(columns={"wind_mw": "wind_fc", "solar_mw": "solar_fc"})
-    act = _pivot_ws(gen_act).rename(columns={"wind_mw": "wind_act", "solar_mw": "solar_act"})
+    act = daily[["zone", "gen_date", "wind", "solar"]].rename(
+        columns={"wind": "wind_act", "solar": "solar_act"}
+    )
+    act["gen_date"] = pd.to_datetime(act["gen_date"]).dt.date
     load_w = load.pivot_table(
         index=["zone", "gen_date"], columns="kind", values="mw", aggfunc="mean"
     )
@@ -285,6 +280,26 @@ def _find_gaps(zone: str, mw: pd.DataFrame, share: pd.DataFrame) -> list[Gap]:
     return gaps
 
 
+def _whole_day_mean(mw: pd.DataFrame, share: pd.DataFrame, low: pd.DataFrame) -> pd.DataFrame:
+    """Turn averages over the stored rows of one zone into averages over the day.
+
+    The slots without a row are zeros, solar at night above all, so they count. Where they are an
+    hour not published instead, the average of the others stands: a fuel that always reports and
+    did not come near zero that day.
+
+    Args:
+        mw: Mean of the stored rows, per day (sorted DatetimeIndex) and tech.
+        share: Same shape, the share of the day's slots that has a row.
+        low: Same shape, the lowest stored value.
+    """
+    spread = mw * share
+    steady = share.rolling(_LOOKBACK, closed="left").mean() >= _STEADY_SHARE
+    running = low >= _RUNNING * spread.rolling(_LOOKBACK, closed="left").mean()
+    if "solar" in running:  # reported at night too, so a hole is never a zero
+        running["solar"] = True
+    return spread.mask(steady & running, mw)
+
+
 def _is_unpublished(
     gap: Gap, start: pd.Timestamp, end: pd.Timestamp, before_mw: float | None
 ) -> bool:
@@ -350,8 +365,9 @@ def _judge_rows(gap: Gap, rows: pd.DataFrame | None) -> bool:
 def _pivot_and_merge_wind(df: pd.DataFrame, ts_col: str, probe=_probe_daily) -> pd.DataFrame:
     """Pivot long (zone, ts_col, tech, mw) -> wide per-fuel columns, merge wind.
 
-    Daily rows also carry ``n``, the number of time slots behind each average, and their gaps are
-    judged by ``probe`` on the rows behind them. A value that is
+    Daily rows are means over the stored rows and also carry ``n``, their number, and ``low``, the
+    lowest of them. They become means over the day, and their gaps are judged by ``probe`` on the
+    rows behind them. A value that is
     not published is NaN, and so are the total and the renewable share it belongs to.
     """
     if df.empty:
@@ -363,6 +379,7 @@ def _pivot_and_merge_wind(df: pd.DataFrame, ts_col: str, probe=_probe_daily) -> 
     if daily:
         n = df.pivot_table(index=keys, columns="tech", values="n", aggfunc="max").fillna(0.0)
         share = n.div(n.max(axis=1), axis=0)
+        low = df.pivot_table(index=keys, columns="tech", values="low", aggfunc="min")
     else:
         share = wide.notna().astype(float)
 
@@ -370,8 +387,11 @@ def _pivot_and_merge_wind(df: pd.DataFrame, ts_col: str, probe=_probe_daily) -> 
     gaps: list[Gap] = []
     for zone, mw in wide.groupby(level="zone"):
         when = pd.DatetimeIndex(mw.index.get_level_values(ts_col))
+        slots = share.loc[mw.index].set_axis(when)
         by_zone[zone] = mw.set_axis(when)
-        gaps += _find_gaps(zone, by_zone[zone], share.loc[mw.index].set_axis(when))
+        if daily:
+            by_zone[zone] = _whole_day_mean(by_zone[zone], slots, low.loc[mw.index].set_axis(when))
+        gaps += _find_gaps(zone, by_zone[zone], slots)
     if daily:
         unknown = probe(gaps)
     else:
@@ -428,7 +448,8 @@ def _build_generation_daily() -> pd.DataFrame:
                 (ts AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Berlin')::DATE AS gen_date,
                 tech,
                 AVG(mw) AS mw,
-                COUNT(*) AS n
+                COUNT(*) AS n,
+                MIN(mw) AS low
             FROM power_generation_actual
             GROUP BY zone, gen_date, tech
             ORDER BY zone, gen_date, tech

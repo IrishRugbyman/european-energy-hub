@@ -210,6 +210,7 @@ noise first.
   hour not published. `analytics/generation.py` decides which (`_find_gaps`, `_is_unpublished`); unknown is NULL in the
   `generation_*` tables and so are the total and share it belongs to. A sum over zones skips NULLs: leave out the hours or days
   where a large zone is unknown, as `/api/generation/eu/*` does. Never `or 0.0` or `COALESCE(x, 0)` a fuel.
+  For the same reason `AVG(mw)` over the stored rows is not a daily mean (solar has no night): use `generation_daily`.
 - `ISLAND_ZONES` in `analytics/island.py` must stay in sync with `NO_PRICE_ZONES` in
   `frontend/src/lib/scales.ts`.
 - `island_daily` is padded with NULL rows across the 2025-01-01 to 2026-07-20 EDF gap on

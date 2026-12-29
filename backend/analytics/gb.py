@@ -114,14 +114,14 @@ def mix_to_long(mix: pd.DataFrame) -> pd.DataFrame:
 
 
 def daily_from_long(long: pd.DataFrame) -> pd.DataFrame:
-    """Long half-hourly rows -> (zone, gen_date, tech, mw, n): daily mean on the UTC day and the
-    number of slots behind it, the same bucketing the ENTSO-E query uses (DATE_TRUNC('day', ts))."""
+    """Long half-hourly rows -> (zone, gen_date, tech, mw, n, low): daily mean on the UTC day, the
+    number of slots behind it and the lowest of them, the same bucketing the ENTSO-E query uses (DATE_TRUNC('day', ts))."""
     if long.empty:
-        return pd.DataFrame(columns=["zone", "gen_date", "tech", "mw", "n"])
+        return pd.DataFrame(columns=["zone", "gen_date", "tech", "mw", "n", "low"])
     return (
         long.assign(gen_date=pd.to_datetime(long["ts"]).dt.floor("D"))
         .groupby(["zone", "gen_date", "tech"], as_index=False)
-        .agg(mw=("mw", "mean"), n=("mw", "size"))
+        .agg(mw=("mw", "mean"), n=("mw", "size"), low=("mw", "min"))
     )
 
 
