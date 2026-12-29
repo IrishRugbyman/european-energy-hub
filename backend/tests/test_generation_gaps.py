@@ -143,9 +143,15 @@ def _all_unknown(gaps):
 
 @pytest.mark.parametrize(("share", "known"), [(0.0, False), (0.5, False), (0.8, True)])
 def test_pivot_daily_needs_three_quarters_of_the_usual_slots(share, known):
-    wide = _pivot_and_merge_wind(_daily_long(share), "gen_date", probe=_all_unknown)
-    assert wide["solar"].notna().iloc[-1] == known
+    long = _daily_long(share).replace({"tech": {"solar": "wind_onshore"}})
+    wide = _pivot_and_merge_wind(long, "gen_date", probe=_all_unknown)
+    assert wide["wind"].notna().iloc[-1] == known
     assert wide["total_mw"].notna().iloc[-1] == known
+
+
+def test_pivot_daily_solar_missing_a_fifth_of_the_day_in_the_sun_is_unknown():
+    wide = _pivot_and_merge_wind(_daily_long(0.8), "gen_date", probe=_all_unknown)
+    assert pd.isna(wide["solar"].iloc[-1]) and pd.isna(wide["total_mw"].iloc[-1])
 
 
 def test_pivot_daily_gap_judged_a_real_zero_is_zero():
@@ -190,6 +196,68 @@ def test_pivot_daily_steady_fuel_with_a_hole(low, expected):
     wide = _pivot_and_merge_wind(long, "gen_date", probe=_all_unknown)
     assert wide["gas"].iloc[-1] == pytest.approx(expected, rel=0.01)
     assert wide["gas"].iloc[-2] == 9000.0
+
+
+def test_pivot_daily_solar_published_until_the_evening_counts_the_dark_hours():
+    """DE-LU, 27 Dec 2026: published until 18:45, 2766 MW over those 76 quarter hours, 2190 over the day."""
+    long = _daily_long(1.0)
+    last = (long["tech"] == "solar") & (long["gen_date"] == long["gen_date"].max())
+    long.loc[last, ["mw", "n"]] = [2766.2, 76]
+    wide = _pivot_and_merge_wind(long, "gen_date", probe=lambda gaps: dict.fromkeys(gaps, False))
+    assert wide["solar"].iloc[-1] == pytest.approx(2766.2 * 76 / 96, abs=0.05)
+    assert wide["solar"].iloc[-2] == 1400.0
+
+
+def test_pivot_daily_solar_day_ending_in_the_dark_is_known_before_an_empty_day():
+    long = _daily_long(0.0)
+    solar = long[long["tech"] == "solar"]
+    long.loc[solar.index[-1], ["mw", "n"]] = [2766.2, 76]
+    partial, empty = sorted(long["gen_date"].unique())[-2:]
+    asked = []
+
+    def probe(gaps):
+        asked.extend((g.first, g.last) for g in gaps)
+        return {g: g.first == pd.Timestamp(empty) for g in gaps}
+
+    wide = _pivot_and_merge_wind(long, "gen_date", probe=probe)
+    assert asked == [(pd.Timestamp(d), pd.Timestamp(d)) for d in (partial, empty)]
+    assert wide["solar"].iloc[-2] == pytest.approx(2766.2 * 76 / 96, abs=0.05)
+    assert pd.isna(wide["solar"].iloc[-1]) and pd.isna(wide["total_mw"].iloc[-1])
+
+
+def test_pivot_daily_solar_missing_one_hour_keeps_the_average_of_the_others():
+    long = _daily_long(1.0)
+    last = (long["tech"] == "solar") & (long["gen_date"] == long["gen_date"].max())
+    long.loc[last, "n"] = 92
+    wide = _pivot_and_merge_wind(long, "gen_date", probe=_all_unknown)
+    assert wide["solar"].iloc[-1] == 1400.0
+
+
+def _solar_rows(until: str) -> pd.DataFrame:
+    """Solar with night rows, sun from 07:00 to 17:00 UTC, stored from 26 Dec up to ``until``."""
+    ts = pd.date_range("2026-12-26 00:00", until, freq="h", inclusive="left")
+    return pd.DataFrame({"ts": ts, "mw": [5000.0 if 7 <= t.hour < 17 else 0.01 for t in ts]})
+
+
+@pytest.mark.parametrize(
+    ("until", "unknown"),
+    [
+        ("2026-12-27 18:00", False),  # only dark hours are missing
+        ("2026-12-27 15:00", True),  # two hours of sun are missing, though midday is there
+        ("2026-12-27 09:00", True),
+    ],
+)
+def test_judge_daily_solar_hole_with_sun_the_day_before_is_unknown(until, unknown):
+    day = pd.Timestamp("2026-12-27")
+    gap = Gap("DE-LU", "solar", day, day, 1400.0, always_reports=True)
+    assert _judge_rows(gap, _solar_rows(until)) is unknown
+
+
+def test_judge_daily_solar_dim_afternoon_is_zero_in_a_zone_without_night_rows():
+    """LT, 12 Oct 2023: no row after 16:00, as on any dark day; it had 4% of its output then the day before."""
+    day = pd.Timestamp("2026-12-27")
+    rows = _solar_rows("2026-12-27 15:00")
+    assert _judge_rows(Gap("LT", "solar", day, day, 50.0), rows[rows["mw"] > 1]) is False
 
 
 def _rows(start: str, values: list[float]):

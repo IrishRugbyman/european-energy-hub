@@ -240,6 +240,7 @@ _STEADY_SHARE = 0.95  # share of the time slots before the gap that had a row (n
 _RUNNING = 0.25  # last value before the gap, as a share of the week before
 _MAX_GAP = pd.Timedelta(days=3)  # longer than any publication delay: the plant is off
 _MIN_DAY_SHARE = 0.75  # of its usual slots, what a day needs for a daily average, as for prices
+_DAYLIGHT = 0.02  # a solar hole that held more of the day before than this is not a night
 _MIN_WEIGHT = 0.01  # a fuel below 1% of the zone's output is not worth hiding the total for
 
 
@@ -251,6 +252,7 @@ class Gap(NamedTuple):
     first: pd.Timestamp
     last: pd.Timestamp
     usual_mw: float  # mean of the week before
+    always_reports: bool = False  # had a row in (almost) every slot of the week before
 
 
 def _find_gaps(zone: str, mw: pd.DataFrame, share: pd.DataFrame) -> list[Gap]:
@@ -271,12 +273,23 @@ def _find_gaps(zone: str, mw: pd.DataFrame, share: pd.DataFrame) -> list[Gap]:
     gaps = []
     for tech in mw.columns:
         short = share[tech] < _MIN_DAY_SHARE * before_share[tech]
+        if tech == "solar":  # which hours are missing decides, so a zone with night rows is asked
+            short |= (share[tech] < _STEADY_SHARE) & (before_share[tech] >= _STEADY_SHARE)
         run = (short != short.shift()).cumsum()
         for _, hole in short[short].groupby(run[short]):
             first, last = hole.index[0], hole.index[-1]
-            steady = tech == "solar" or before_share.at[first, tech] >= _STEADY_SHARE
-            if steady and weight.at[first, tech] >= _MIN_WEIGHT and last - first + slot <= _MAX_GAP:
-                gaps.append(Gap(zone, tech, first, last, before_mw.at[first, tech]))
+            always = bool(before_share.at[first, tech] >= _STEADY_SHARE)
+            if (
+                (always or tech == "solar")
+                and weight.at[first, tech] >= _MIN_WEIGHT
+                and last - first + slot <= _MAX_GAP
+            ):
+                usual = before_mw.at[first, tech]
+                if tech == "solar" and slot >= pd.Timedelta(days=1):
+                    # Day by day: one published until dark is known, the empty one after it is not.
+                    gaps += [Gap(zone, tech, d, d, usual, always) for d in hole.index]
+                else:
+                    gaps.append(Gap(zone, tech, first, last, usual, always))
     return gaps
 
 
@@ -285,7 +298,8 @@ def _whole_day_mean(mw: pd.DataFrame, share: pd.DataFrame, low: pd.DataFrame) ->
 
     The slots without a row are zeros, solar at night above all, so they count. Where they are an
     hour not published instead, the average of the others stands: a fuel that always reports and
-    did not come near zero that day.
+    did not come near zero that day. For solar it stands only when next to nothing is missing: the
+    average of the hours up to the evening is not the average of the day.
 
     Args:
         mw: Mean of the stored rows, per day (sorted DatetimeIndex) and tech.
@@ -295,8 +309,8 @@ def _whole_day_mean(mw: pd.DataFrame, share: pd.DataFrame, low: pd.DataFrame) ->
     spread = mw * share
     steady = share.rolling(_LOOKBACK, closed="left").mean() >= _STEADY_SHARE
     running = low >= _RUNNING * spread.rolling(_LOOKBACK, closed="left").mean()
-    if "solar" in running:  # reported at night too, so a hole is never a zero
-        running["solar"] = True
+    if "solar" in running:
+        running["solar"] = share["solar"] >= _STEADY_SHARE
     return spread.mask(steady & running, mw)
 
 
@@ -354,6 +368,12 @@ def _judge_rows(gap: Gap, rows: pd.DataFrame | None) -> bool:
     end = int(holes.argmax())
     start = inside[end - 1]
     earlier = rows.loc[ts <= start, "mw"]
+    if gap.tech == "solar" and gap.always_reports:
+        day = pd.Timedelta(days=1)
+        day_before = rows.loc[(ts > start - day) & (ts <= start), "mw"].sum()
+        same_hours = rows.loc[(ts > start - day) & (ts < inside[end] - day), "mw"].sum()
+        if same_hours > _DAYLIGHT * day_before:
+            return True
     return _is_unpublished(
         gap,
         start + pd.Timedelta(minutes=1),

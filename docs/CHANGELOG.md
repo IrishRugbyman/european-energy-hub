@@ -1,5 +1,13 @@
 # Energy Hub Changelog
 
+## 2026-12-29 - Solar on a day published only until the evening
+
+- In zones that report solar at night too, a day with missing hours kept the average of the hours it had: DE-LU showed 2.8 GW for
+  27 December, published until 18:45, where the day comes to 2.2 GW.
+- Each such day is now judged by which hours are missing. Dark ones count as zero. If the sun was up in them (they held more than 2% of
+  the 24 hours before), solar is unknown for that day, and so are the total and the renewable share.
+- Solar is judged day by day: a day published until dark is known even when the next one is still empty.
+
 ## 2026-12-29 - The refresh fetches and builds in parallel
 
 - It took 17 to 27 min a run (23 to 28 December): 24 sources fetched one after another, then a 4 to 5 min rebuild. The sources now
