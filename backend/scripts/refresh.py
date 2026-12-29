@@ -20,7 +20,9 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import UTC, datetime
+from multiprocessing import get_context
 from pathlib import Path
 
 import duckdb
@@ -79,11 +81,16 @@ from analytics.us_power import build_us_power_tables
 # NOT in this list on purpose:
 #   smard-imbalance-de - disabled fetcher, raises on call. SMARD module 4169 is the
 #     DE/LU day-ahead price, not reBAP. Superseded by rebap-de (Netztransparenz).
-INGEST_FETCHERS = [
+# Sources fetched at the same time, one lane per service: the lanes ask different servers, so a slow
+# one holds up only its own. In a lane, fetchers run in order. One after another, all of it took 13 to
+# 23 min a run (2026-12-23 to 12-28).
+_GAS_STORAGE = [
     "agsi",
     "agsi-facilities",
     "alsi",
     "alsi-facilities",
+]
+_OTHER = [
     "ttf",
     "nbp",
     "eia-natgas",
@@ -108,12 +115,14 @@ INGEST_FETCHERS = [
     # goes stale while the reBAP columns next to it keep updating.
     "nrv-saldo-de",
     "worldmonitor",
-    "entso-e-prices",
-    "entso-e-gen-full",
-    "entso-e-hydro",
-    "entso-e-ntc",
-    "entso-e-scheduled",
 ]
+# ENTSO-E answers in 15-20 s whatever the load and allows 400 requests a minute. Each fetcher asks for 8
+# series at once, so two lanes make at most 16, some 60 a minute.
+# The nightly ingest covers ntc and scheduled, so what only runs here goes before them.
+_ENTSOE = ["entso-e-prices", "entso-e-gen-full"]
+_ENTSOE_2 = ["entso-e-hydro", "entso-e-ntc", "entso-e-scheduled"]
+INGEST_LANES = [_GAS_STORAGE, _OTHER, _ENTSOE, _ENTSOE_2]
+INGEST_FETCHERS = [f for lane in INGEST_LANES for f in lane]
 
 # Per-fetcher subprocess timeouts in seconds. Anything unlisted gets DEFAULT_INGEST_TIMEOUT.
 DEFAULT_INGEST_TIMEOUT = 600
@@ -180,7 +189,7 @@ def run_ingest(fetcher: str, timeout: float | None = None) -> str | None:
 
 
 def run_ingest_phase(
-    fetchers: list[str] | None = None,
+    fetchers: list[str],
     budget_s: float = INGEST_BUDGET_S,
     run: Callable[..., str | None] = run_ingest,
     clock: Callable[[], float] = time.monotonic,
@@ -190,7 +199,6 @@ def run_ingest_phase(
     A fetcher starts only if at least 60 s of budget remain, and its timeout is cut to what
     remains, so the phase can never outlive the budget by more than process teardown.
     """
-    fetchers = INGEST_FETCHERS if fetchers is None else fetchers
     deadline = clock() + budget_s
     failed: dict[str, str] = {}
     skipped: list[str] = []
@@ -211,6 +219,18 @@ def run_ingest_phase(
     return failed
 
 
+def run_ingest_lanes(
+    lanes: list[list[str]] | None = None,
+    budget_s: float = INGEST_BUDGET_S,
+    run: Callable[..., str | None] = run_ingest,
+) -> dict[str, str]:
+    """Run the lanes at the same time, each inside the whole budget; return all that failed."""
+    lanes = INGEST_LANES if lanes is None else lanes
+    with ThreadPoolExecutor(len(lanes), thread_name_prefix="ingest") as pool:
+        done = pool.map(lambda lane: run_ingest_phase(lane, budget_s, run), lanes)
+        return {fetcher: why for failed in done for fetcher, why in failed.items()}
+
+
 def ingest_alert(failed: dict[str, str], n_sources: int) -> str:
     """Record this run's failures and return what to alert about, or an empty string."""
     from loaders import run_health
@@ -224,6 +244,13 @@ def ingest_alert(failed: dict[str, str], n_sources: int) -> str:
 
 def rebuild() -> None:
     """Rebuild energy_hub.duckdb into a temp file and atomically swap it in."""
+    # The two longest steps (90 s and 70 s of the 280 s) need nothing from the others: each gets a
+    # process of its own, and its result is collected below, where the step used to run.
+    pool = ProcessPoolExecutor(2, mp_context=get_context("spawn"))
+    track_record = pool.submit(build_track_record_tables)
+    generation = pool.submit(build_generation_tables)
+    pool.shutdown(wait=False)
+
     logger.info("Building storage tables from market_data (PostgreSQL)...")
     storage_tables = build_storage_tables()
 
@@ -256,10 +283,10 @@ def rebuild() -> None:
         logger.warning(f"hedge backtest failed, tables left empty: {exc!r}")
         hedge_tables = {}
 
-    logger.info("Building forecast-desk track record from market_data (PostgreSQL)...")
+    logger.info("Collecting the forecast-desk track record from market_data (PostgreSQL)...")
     track_record_error = ""
     try:
-        track_record_tables = build_track_record_tables()
+        track_record_tables = track_record.result()
     except Exception as exc:
         track_record_error = repr(exc)  # a ledger or scoring problem must not take the refresh down
         logger.warning(f"track record failed, tables left empty: {exc!r}")
@@ -289,8 +316,8 @@ def rebuild() -> None:
     logger.info("Building cross-border flows from market_data (PostgreSQL)...")
     flows_tables = build_flows_tables()
 
-    logger.info("Building generation mix from market_data (PostgreSQL)...")
-    generation_tables = build_generation_tables()
+    logger.info("Collecting the generation mix from market_data (PostgreSQL)...")
+    generation_tables = generation.result()
 
     logger.info("Building island (FR-COR) system tables from market_data (PostgreSQL)...")
     island_tables = build_island_tables()
@@ -1544,7 +1571,7 @@ if __name__ == "__main__":
     parser.add_argument("--skip-ingest", action="store_true")
     args = parser.parse_args()
     try:
-        failed = None if args.skip_ingest else run_ingest_phase()
+        failed = None if args.skip_ingest else run_ingest_lanes()
         rebuild()
         alert = "" if failed is None else ingest_alert(failed, len(INGEST_FETCHERS))
     except Exception as e:

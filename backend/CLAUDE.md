@@ -102,9 +102,13 @@ fetcher and the guards apply automatically; remove one and expect a red test.
 backoff ladder, so a rate-limited fetcher can legitimately sit for ~15 min per chunk. Every
 value must stay under the unit's `TimeoutStartSec=3600` or it can never fire.
 
-**Order.** The phase has one time budget (`INGEST_BUDGET_S`); what does not fit is skipped. Every
-non-ENTSO-E source comes first and ENTSO-E last, gen-full before ntc and scheduled (tested). Put a
-new fetcher before the ENTSO-E block unless it is ENTSO-E.
+**Lanes.** `INGEST_LANES` run at the same time (threads, one `ingest.py` process each), in order inside a
+lane; `INGEST_FETCHERS` is all of them. Each lane has the whole time budget (`INGEST_BUDGET_S`), and what
+does not fit is skipped. A lane is one service, so a slow one delays only itself: put a new fetcher in the
+lane of its server, or in `_OTHER`. No more than two ENTSO-E lanes, each asks for 8 series at once.
+
+**Rebuild.** The track record and the generation tables, its two longest steps, are built in processes of
+their own while the rest runs; `rebuild()` collects them where they used to run.
 
 ## Data age
 

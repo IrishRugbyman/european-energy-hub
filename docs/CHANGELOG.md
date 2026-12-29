@@ -1,5 +1,14 @@
 # Energy Hub Changelog
 
+## 2026-12-29 - The refresh fetches and builds in parallel
+
+- It took 17 to 27 min a run (23 to 28 December): 24 sources fetched one after another, then a 4 to 5 min rebuild. The sources now
+  run in four lanes at the same time (`INGEST_LANES`): gas storage, ENTSO-E in two, everything else. No ENTSO-E request was refused
+  with 16 at once instead of 8.
+- The track record (91 s) and the generation tables (69 s) are built in processes of their own while the rest runs.
+- Measured on 29 December: fetching 5 min 48 s against 15 min 55 s for the refresh of the same day (hydro has since moved to the shorter ENTSO-E lane, not timed); the build steps 98 s, at a peak
+  of 3.0 GB (2.2 GB before, the unit's cap is 4 GB). Same row counts as the live snapshot in the tables built in parallel.
+
 ## 2026-12-29 - Daily solar averages count the night
 
 - Daily means were taken over the stored rows, and many zones have no solar row at night: solar was 1.3 to 2 times too high in

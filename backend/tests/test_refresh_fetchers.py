@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -152,17 +153,55 @@ def test_ingest_budget_leaves_room_for_the_rebuild_inside_the_unit_timeout():
     assert INGEST_BUDGET_S <= 3600 - 600
 
 
-def test_entso_e_fetchers_run_after_every_other_source():
-    """A slow ENTSO-E must only cost ENTSO-E: whatever follows it is skipped with the budget."""
-    entso = [f.startswith("entso-e-") for f in INGEST_FETCHERS]
-    assert any(entso)
-    assert entso == sorted(entso)
+def test_entso_e_shares_no_lane_with_another_source():
+    """A slow ENTSO-E must only cost ENTSO-E: whatever follows it in a lane is skipped."""
+    from refresh import INGEST_LANES
+
+    kinds = [{f.startswith("entso-e-") for f in lane} for lane in INGEST_LANES]
+    assert all(len(k) == 1 for k in kinds)
+    assert 1 <= sum(k == {True} for k in kinds) <= 2, "each ENTSO-E lane adds 8 requests at once"
+
+
+def test_the_ecb_fixing_is_fetched_before_the_british_prices_it_converts():
+    from refresh import INGEST_LANES
+
+    lane = next(lane for lane in INGEST_LANES if "gb-market-index" in lane)
+    assert lane.index("ecb-fx") < lane.index("gb-market-index")
+
+
+def test_ingest_lanes_run_together_and_in_order_inside_a_lane():
+    from refresh import run_ingest_lanes
+
+    both_started = threading.Barrier(2, timeout=5)  # breaks, and so fails, if one lane waits
+    calls = []
+
+    def run(fetcher: str, timeout: float) -> str | None:
+        if fetcher in ("a1", "b1"):
+            both_started.wait()
+        calls.append(fetcher)
+        return None
+
+    assert run_ingest_lanes([["a1", "a2"], ["b1", "b2"]], run=run) == {}
+    assert sorted(calls) == ["a1", "a2", "b1", "b2"]
+    assert calls.index("a1") < calls.index("a2") and calls.index("b1") < calls.index("b2")
+
+
+def test_ingest_lanes_report_the_failures_of_every_lane():
+    from refresh import run_ingest_lanes
+
+    errors = {"a1": "timed out", "b2": "exit 1"}
+    failed = run_ingest_lanes([["a1", "a2"], ["b1", "b2"]], run=lambda f, timeout: errors.get(f))
+    assert failed == errors
 
 
 def test_generation_is_fetched_before_the_border_fetchers():
     """gen-full has no other scheduled run; the nightly ingest covers ntc and scheduled."""
-    order = INGEST_FETCHERS.index
-    assert order("entso-e-gen-full") < min(order("entso-e-ntc"), order("entso-e-scheduled"))
+    from refresh import INGEST_LANES
+
+    for lane in INGEST_LANES:
+        if "entso-e-gen-full" in lane:
+            before = lane[: lane.index("entso-e-gen-full")]
+            assert not {"entso-e-ntc", "entso-e-scheduled"} & set(before)
 
 
 @needs_market_data
