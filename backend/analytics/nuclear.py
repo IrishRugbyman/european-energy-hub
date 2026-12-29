@@ -58,6 +58,7 @@ def nuclear_country_latest(db: DbModule) -> list[dict[str, Any]]:
                 FROM generation_daily
                 WHERE zone IN ('FR','BE','CH','FI','ES','CZ','SK','RO','BG','HU',
                                'NL','DE-LU','SE-3')
+                  AND nuclear IS NOT NULL
                 GROUP BY zone
             )
         ),
@@ -150,7 +151,7 @@ def nuclear_fr_trend(db: DbModule) -> list[dict[str, Any]]:
     return [
         {
             "gen_date": str(row.gen_date),
-            "nuclear_mw": round(_float(row.nuclear_mw) or 0.0, 0),
+            "nuclear_mw": round(n, 0) if (n := _float(row.nuclear_mw)) is not None else None,
             "avg5_nuclear_mw": round(v, 0)
             if (v := _float(row.avg5_nuclear_mw)) is not None
             else None,
@@ -183,7 +184,7 @@ def nuclear_fr_scatter(db: DbModule) -> list[dict[str, Any]]:
     return [
         {
             "gen_date": str(row.gen_date),
-            "nuclear_mw": round(_float(row.nuclear_mw) or 0.0, 0),
+            "nuclear_mw": round(n, 0) if (n := _float(row.nuclear_mw)) is not None else None,
             "fr_de_spread": round(s, 2) if (s := _float(row.fr_de_spread)) is not None else None,
         }
         for row in df.itertuples(index=False)

@@ -14,6 +14,8 @@ are included. renewable_pct = (solar + wind + hydro + biomass) / total_mw.
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import numpy as np
 import pandas as pd
 from loaders._base import _query, get_read_conn
@@ -235,30 +237,170 @@ def _build_generation_forecast_daily() -> pd.DataFrame:
     return df[list(FORECAST_DAILY_COLS)].copy()
 
 
-def _pivot_and_merge_wind(df: pd.DataFrame, ts_col: str) -> pd.DataFrame:
-    """Pivot long (zone, ts_col, tech, mw) -> wide per-fuel columns, merge wind."""
+# Telling "not published yet" from "0 MW". The fetcher stores no zeros, so an absent row means
+# either. What tells them apart is how the fuel was running: output that really stops has ramped
+# down to almost nothing first, and solar is never zero at midday. Everything else is a real zero.
+_LOOKBACK = pd.Timedelta(days=7)
+_STEADY_SHARE = 0.95  # share of the time slots before the gap that had a row (not for solar)
+_RUNNING = 0.25  # last value before the gap, as a share of the week before
+_MAX_GAP = pd.Timedelta(days=3)  # longer than any publication delay: the plant is off
+_MIN_DAY_SHARE = 0.75  # of its usual slots, what a day needs for a daily average, as for prices
+_MIN_WEIGHT = 0.01  # a fuel below 1% of the zone's output is not worth hiding the total for
+
+
+class Gap(NamedTuple):
+    """Consecutive slots of one zone without a row for one fuel."""
+
+    zone: str
+    tech: str
+    first: pd.Timestamp
+    last: pd.Timestamp
+    usual_mw: float  # mean of the week before
+
+
+def _find_gaps(zone: str, mw: pd.DataFrame, share: pd.DataFrame) -> list[Gap]:
+    """The holes of one zone that may be unpublished: short, in a fuel that matters.
+
+    Args:
+        zone: Zone id, carried into the result.
+        mw: MW per tech (columns) over the zone's own time slots (sorted DatetimeIndex).
+        share: Same shape, the share of each slot that has data (0 or 1 for hourly rows).
+    """
+    if len(mw) < 2:
+        return []
+    before_share = share.rolling(_LOOKBACK, closed="left").mean()
+    before_mw = mw.rolling(_LOOKBACK, closed="left").mean()
+    weight = before_mw.fillna(0.0).div(before_mw.sum(axis=1).replace(0, np.nan), axis=0)
+    slot = mw.index.to_series().diff().median()
+
+    gaps = []
+    for tech in mw.columns:
+        short = share[tech] < _MIN_DAY_SHARE * before_share[tech]
+        run = (short != short.shift()).cumsum()
+        for _, hole in short[short].groupby(run[short]):
+            first, last = hole.index[0], hole.index[-1]
+            steady = tech == "solar" or before_share.at[first, tech] >= _STEADY_SHARE
+            if steady and weight.at[first, tech] >= _MIN_WEIGHT and last - first + slot <= _MAX_GAP:
+                gaps.append(Gap(zone, tech, first, last, before_mw.at[first, tech]))
+    return gaps
+
+
+def _is_unpublished(
+    gap: Gap, start: pd.Timestamp, end: pd.Timestamp, before_mw: float | None
+) -> bool:
+    """Whether a hole from ``start`` to ``end`` (UTC, both without data) is unknown, not zero."""
+    if gap.tech == "solar":
+        noon = start.normalize() + pd.Timedelta(hours=11)
+        return start <= noon <= end or start <= noon + pd.Timedelta(days=1) <= end
+    return before_mw is None or before_mw >= _RUNNING * gap.usual_mw
+
+
+def _probe_daily(gaps: list[Gap]) -> dict[Gap, bool]:
+    """Judge gaps found on daily averages, on the stored rows around each of them."""
+    if not gaps:
+        return {}
+    day = pd.Timedelta(days=1)
+    ask = pd.DataFrame(gaps)
+    conn = get_read_conn()
+    rows = _query(
+        conn,
+        """
+        SELECT g.i, a.ts, a.mw
+        FROM UNNEST(%s::int[], %s::text[], %s::text[], %s::timestamp[], %s::timestamp[])
+             AS g(i, zone, tech, t0, t1)
+        JOIN power_generation_actual a
+          ON a.zone = g.zone AND a.tech = g.tech AND a.ts >= g.t0 AND a.ts < g.t1
+        ORDER BY g.i, a.ts
+        """,
+        [
+            list(range(len(gaps))),
+            ask["zone"].tolist(),
+            ask["tech"].tolist(),
+            [t.to_pydatetime() for t in ask["first"] - day],
+            [t.to_pydatetime() for t in ask["last"] + 2 * day],
+        ],
+    )
+    conn.close()
+    by_gap = {int(i): r for i, r in rows.groupby("i")}
+    return {g: _judge_rows(g, by_gap.get(i)) for i, g in enumerate(gaps)}
+
+
+def _judge_rows(gap: Gap, rows: pd.DataFrame | None) -> bool:
+    """Judge one daily gap on the longest hole between its rows (``ts`` in UTC, ``mw``)."""
+    tz = "Europe/Berlin"
+    lo = gap.first.tz_localize(tz).tz_convert("UTC").tz_localize(None)
+    hi = (gap.last + pd.Timedelta(days=1)).tz_localize(tz).tz_convert("UTC").tz_localize(None)
+    if rows is None or rows.empty:
+        return _is_unpublished(gap, lo, hi, None)
+    ts = pd.DatetimeIndex(rows["ts"])
+    inside = [max(lo, ts[ts < lo].max()) if (ts < lo).any() else lo]
+    inside += [t for t in ts if lo <= t < hi] + [hi]
+    holes = pd.Series(inside).diff()
+    end = int(holes.argmax())
+    start = inside[end - 1]
+    earlier = rows.loc[ts <= start, "mw"]
+    return _is_unpublished(
+        gap,
+        start + pd.Timedelta(minutes=1),
+        inside[end],
+        float(earlier.iloc[-1]) if len(earlier) else None,
+    )
+
+
+def _pivot_and_merge_wind(df: pd.DataFrame, ts_col: str, probe=_probe_daily) -> pd.DataFrame:
+    """Pivot long (zone, ts_col, tech, mw) -> wide per-fuel columns, merge wind.
+
+    Daily rows also carry ``n``, the number of time slots behind each average, and their gaps are
+    judged by ``probe`` on the rows behind them. A value that is
+    not published is NaN, and so are the total and the renewable share it belongs to.
+    """
     if df.empty:
         return df
 
-    wide = df.pivot_table(index=["zone", ts_col], columns="tech", values="mw", aggfunc="sum")
+    keys = ["zone", ts_col]
+    wide = df.pivot_table(index=keys, columns="tech", values="mw", aggfunc="sum")
+    daily = "n" in df.columns
+    if daily:
+        n = df.pivot_table(index=keys, columns="tech", values="n", aggfunc="max").fillna(0.0)
+        share = n.div(n.max(axis=1), axis=0)
+    else:
+        share = wide.notna().astype(float)
+
+    by_zone = {}
+    gaps: list[Gap] = []
+    for zone, mw in wide.groupby(level="zone"):
+        when = pd.DatetimeIndex(mw.index.get_level_values(ts_col))
+        by_zone[zone] = mw.set_axis(when)
+        gaps += _find_gaps(zone, by_zone[zone], share.loc[mw.index].set_axis(when))
+    if daily:
+        unknown = probe(gaps)
+    else:
+        unknown = {}
+        for g in gaps:
+            before = by_zone[g.zone].loc[: g.first, g.tech].iloc[-2]
+            unknown[g] = _is_unpublished(g, g.first, g.last, before)
+
+    filled = {zone: mw.fillna(0.0) for zone, mw in by_zone.items()}
+    for g, is_unknown in unknown.items():
+        if is_unknown:
+            filled[g.zone].loc[g.first : g.last, g.tech] = np.nan
+    wide = pd.concat(filled, names=keys)
     wide.columns.name = None
     wide = wide.reset_index()
 
-    # Merge wind variants
+    # Merge wind variants: unknown when either is
     wind_cols = [c for c in ("wind_onshore", "wind_offshore") if c in wide.columns]
-    wide["wind"] = wide[wind_cols].sum(axis=1) if wind_cols else 0.0
+    wide["wind"] = wide[wind_cols].sum(axis=1, skipna=False) if wind_cols else 0.0
     wide = wide.drop(columns=wind_cols, errors="ignore")
 
-    # Ensure all FUEL_COLS exist (zero-fill missing fuels)
+    # A fuel no zone reports has no column yet
     for col in FUEL_COLS:
         if col not in wide.columns:
             wide[col] = 0.0
+        wide[col] = wide[col].round(1)
 
-    for col in FUEL_COLS:
-        wide[col] = wide[col].fillna(0.0).round(1)
-
-    wide["total_mw"] = wide[list(FUEL_COLS)].sum(axis=1)
-    renewable_sum = wide[list(RENEWABLE_COLS)].sum(axis=1)
+    wide["total_mw"] = wide[list(FUEL_COLS)].sum(axis=1, skipna=False)
+    renewable_sum = wide[list(RENEWABLE_COLS)].sum(axis=1, skipna=False)
     wide["renewable_pct"] = (renewable_sum / wide["total_mw"].replace(0, float("nan")) * 100).round(
         1
     )
@@ -285,7 +427,8 @@ def _build_generation_daily() -> pd.DataFrame:
                 zone,
                 (ts AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Berlin')::DATE AS gen_date,
                 tech,
-                AVG(mw) AS mw
+                AVG(mw) AS mw,
+                COUNT(*) AS n
             FROM power_generation_actual
             GROUP BY zone, gen_date, tech
             ORDER BY zone, gen_date, tech
@@ -308,7 +451,7 @@ def _build_generation_daily() -> pd.DataFrame:
         df = pd.concat([df, gb[gb["gen_date"] >= first.date()]], ignore_index=True)
 
     wide = _pivot_and_merge_wind(df, "gen_date")
-    wide["gen_date"] = wide["gen_date"].astype(str)
+    wide["gen_date"] = wide["gen_date"].dt.strftime("%Y-%m-%d")
     cols = ["zone", "gen_date"] + list(FUEL_COLS) + ["renewable_pct", "total_mw"]
     return wide[[c for c in cols if c in wide.columns]].copy()
 
@@ -321,7 +464,7 @@ def _build_generation_hourly_recent() -> pd.DataFrame:
             """
             SELECT zone, ts, tech, mw
             FROM power_generation_actual
-            WHERE ts >= NOW() - INTERVAL '10 days'
+            WHERE ts >= NOW() - INTERVAL '17 days'
             ORDER BY zone, ts, tech
             """,
         )
@@ -330,9 +473,9 @@ def _build_generation_hourly_recent() -> pd.DataFrame:
         logger.exception("_build_generation_hourly_recent failed")
         return _empty_hourly()
 
-    gb = load_generation_long(
-        since=pd.Timestamp.now(tz="UTC").tz_localize(None) - pd.Timedelta(days=10)
-    )
+    # A week more than is kept: a gap is judged on the seven days before it.
+    keep_from = pd.Timestamp.now(tz="UTC").tz_localize(None) - pd.Timedelta(days=10)
+    gb = load_generation_long(since=keep_from - _LOOKBACK)
     if not gb.empty:
         df = pd.concat([df, gb], ignore_index=True) if not df.empty else gb
 
@@ -340,15 +483,23 @@ def _build_generation_hourly_recent() -> pd.DataFrame:
         return _empty_hourly()
 
     wide = _pivot_and_merge_wind(df, "ts")
+    wide = wide[pd.to_datetime(wide["ts"]) >= keep_from]
     fuel_present = [c for c in FUEL_COLS if c in wide.columns]
     return wide[["zone", "ts"] + fuel_present].copy()
 
 
 def _build_generation_latest_from_daily(daily: pd.DataFrame) -> pd.DataFrame:
+    """Last complete day per zone; the last day of any kind for a zone that never has one."""
     if daily.empty:
         return _empty_daily()
-    idx = daily.groupby("zone")["gen_date"].idxmax()
-    return daily.loc[idx].reset_index(drop=True)
+    order = daily.assign(_known=daily["total_mw"].notna()).sort_values(["_known", "gen_date"])
+    return (
+        order.drop(columns="_known")
+        .groupby("zone")
+        .tail(1)
+        .sort_values("zone")
+        .reset_index(drop=True)
+    )
 
 
 def _build_capacity_factors(daily: pd.DataFrame) -> pd.DataFrame:

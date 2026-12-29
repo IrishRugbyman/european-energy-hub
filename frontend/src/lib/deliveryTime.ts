@@ -85,22 +85,6 @@ export function buildPriceHeatmap(hourly: HourlyPrice[], days = 8): HeatmapRow[]
     }))
 }
 
-export interface TimePoint<T> {
-  t: number
-  day: string
-  row: T
-}
-
-/** The rows of the last `n` delivery days that have data, however old they are. */
-export function lastDeliveryDays<T extends { ts: string }>(rows: T[], n: number): TimePoint<T>[] {
-  const pts = rows.map((row) => {
-    const t = parseUtc(row.ts)
-    return { t, day: deliveryTime(t).day, row }
-  })
-  const keep = new Set([...new Set(pts.map((p) => p.day))].sort().slice(-n))
-  return pts.filter((p) => keep.has(p.day)).sort((a, b) => a.t - b.t)
-}
-
 /** The instants in a series that fall on every `step`th full hour of the delivery clock. */
 export function hourTicks(points: { t: number }[], step: number): number[] {
   return points

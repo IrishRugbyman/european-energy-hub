@@ -13,6 +13,7 @@ import { StaleBanner } from '@/components/StaleBanner'
 import { widestBorder } from '@/lib/borders'
 import { clockLabel, dayLabel, deliveryTime, parseUtc } from '@/lib/deliveryTime'
 import { mostCommonDay, shortDay } from '@/lib/freshness'
+import { olderGenZones } from '@/lib/genMix'
 import { cutBadge } from '@/lib/heatCuts'
 import { GEN_METRICS, METRIC_CONFIG, PRICE_METRICS } from '@/lib/powerMetrics'
 import { powerSearch, type PowerSearch } from '@/lib/powerSearch'
@@ -23,6 +24,9 @@ export const Route = createFileRoute('/power')({
   validateSearch: powerSearch,
   component: PowerPage,
 })
+
+/** The maps of the daily fuel mix. */
+const hasDailyMix = (m: MapMetric) => m === 'renewable' || m === 'dominant_fuel' || m === 'carbon_intensity'
 
 const UTILIZATION_LEGEND = [
   { label: '> 100%',  color: '#7f1d1d' },
@@ -251,6 +255,7 @@ function PowerPage() {
     ? Math.round(zonesWithCI.reduce((s, z) => s + (z.ci ?? 0) * z.mw, 0) / ciTotalMW)
     : null
   const genDate = mostCommonDay((genData?.zones ?? []).map((z) => z.gen_date))
+  const olderGen = hasDailyMix(metric) && !urlDate ? olderGenZones(genData?.zones ?? [], genDate) : []
   const minDate = genData?.min_date ?? undefined
   const maxDate = genData?.max_date ?? undefined
   const isHistorical = !!urlDate && urlDate !== maxDate
@@ -261,7 +266,7 @@ function PowerPage() {
     : genDate
   const when = metric === 'price' ? prices?.when ?? '' : (isGenMetric ? genShown : priceDate) ? dayLabel((isGenMetric ? genShown : priceDate) as string) : ''
   // Only the daily generation maps go back in time.
-  const hasDatePicker = metric === 'renewable' || metric === 'dominant_fuel' || metric === 'carbon_intensity'
+  const hasDatePicker = hasDailyMix(metric)
 
   function setMetric(m: MapMetric) {
     if (!isPriceMetric(m)) setAt(undefined)
@@ -350,6 +355,11 @@ function PowerPage() {
             )}
             {olderZones.length > 0 && (
               <span className="text-muted-foreground">* {olderZones.map(([z, d]) => `${zoneName(z)}: ${d}`).join(', ')}</span>
+            )}
+            {olderGen.length > 0 && (
+              <span className="text-muted-foreground" title="The last day each of these zones has published in full.">
+                Older: {olderGen.map(([z, d]) => `${zoneName(z)} ${shortDay(d, new Date())}`).join(', ')}
+              </span>
             )}
             {(metric === 'renewable' || metric === 'dominant_fuel') && weightedRE != null && (
               <Fact label="Europe" value={`${weightedRE.toFixed(0)}% renewable`} />

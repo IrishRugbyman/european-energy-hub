@@ -1,0 +1,202 @@
+"""An hour a source has not published yet is unknown, not 0 MW.
+
+The database holds no zeros (the fetcher drops them), so an absent row is either a real zero
+(solar at night, a plant that is off) or an hour that is not published. The cases below are the
+shapes seen in market_data in December 2026.
+"""
+
+import pandas as pd
+import pytest
+from analytics.generation import (
+    Gap,
+    _build_generation_latest_from_daily,
+    _judge_rows,
+    _pivot_and_merge_wind,
+)
+
+START = pd.Timestamp("2026-12-10 00:00")
+HOURS = 24 * 10
+
+
+def _long(series: dict[str, list[float | None]], zone="DE-LU", start=START, freq="h"):
+    """Long rows as stored: a None is a row that does not exist."""
+    rows = [
+        (zone, ts, tech, mw)
+        for tech, values in series.items()
+        for ts, mw in zip(pd.date_range(start, periods=len(values), freq=freq), values, strict=True)
+        if mw is not None
+    ]
+    return pd.DataFrame(rows, columns=["zone", "ts", "tech", "mw"])
+
+
+def _day_only(hours: int, mw: float) -> list[float | None]:
+    """Solar as most zones store it: no row at night."""
+    return [mw if 8 <= h % 24 < 16 else None for h in range(hours)]
+
+
+def test_pivot_wind_stops_before_the_other_fuels_is_unknown_not_zero():
+    wind = [37000.0] * (HOURS - 5) + [None] * 5
+    wide = _pivot_and_merge_wind(_long({"gas": [9000.0] * HOURS, "wind_onshore": wind}), "ts")
+    assert wide["wind"].iloc[-6] == 37000.0
+    assert wide["wind"].iloc[-5:].isna().all()
+    assert wide["total_mw"].iloc[-5:].isna().all()
+    assert wide["renewable_pct"].iloc[-5:].isna().all()
+    assert wide["gas"].iloc[-1] == 9000.0
+
+
+def test_pivot_offshore_missing_alone_makes_wind_unknown():
+    wide = _pivot_and_merge_wind(
+        _long(
+            {
+                "gas": [9000.0] * HOURS,
+                "wind_onshore": [30000.0] * HOURS,
+                "wind_offshore": [7000.0] * (HOURS - 2) + [None] * 2,
+            }
+        ),
+        "ts",
+    )
+    assert wide["wind"].iloc[-3] == 37000.0
+    assert wide["wind"].iloc[-2:].isna().all()
+
+
+def test_pivot_solar_night_without_rows_stays_zero():
+    wide = _pivot_and_merge_wind(
+        _long({"gas": [9000.0] * HOURS, "solar": _day_only(HOURS, 3000.0)}), "ts"
+    )
+    assert wide["solar"].notna().all()
+    assert wide["solar"].iloc[0] == 0.0
+    assert wide["total_mw"].iloc[0] == 9000.0
+
+
+def test_pivot_solar_reported_at_night_then_absent_a_whole_day_is_unknown():
+    """DE-LU stores tiny night values, so its last value before the gap says nothing."""
+    solar = [2000.0 if 8 <= h % 24 < 16 else 0.001 for h in range(HOURS - 24)] + [None] * 24
+    wide = _pivot_and_merge_wind(_long({"gas": [9000.0] * HOURS, "solar": solar}), "ts")
+    assert wide["solar"].iloc[-24:].isna().all()
+    assert wide["solar"].iloc[-25] == pytest.approx(0.0, abs=0.1)
+
+
+def test_pivot_plant_off_for_more_than_three_days_is_zero():
+    coal = [400.0] * (HOURS - 80) + [None] * 80
+    wide = _pivot_and_merge_wind(_long({"gas": [9000.0] * HOURS, "coal": coal}), "ts")
+    assert (wide["coal"].iloc[-80:] == 0.0).all()
+    assert wide["total_mw"].iloc[-1] == 9000.0
+
+
+def test_pivot_output_that_ramped_down_first_is_zero():
+    """NL coal, 26 Dec 2026: 175 MW from a usual 2400, then no rows for half a day."""
+    coal = [2400.0] * (HOURS - 14) + [900.0, 175.0] + [None] * 12
+    wide = _pivot_and_merge_wind(_long({"gas": [3000.0] * HOURS, "coal": coal}), "ts")
+    assert (wide["coal"].iloc[-12:] == 0.0).all()
+    assert wide["total_mw"].iloc[-1] == 3000.0
+
+
+def test_pivot_daylight_only_solar_missing_at_midday_is_unknown():
+    solar = _day_only(HOURS, 3000.0)
+    solar[-24:] = [None] * 24
+    wide = _pivot_and_merge_wind(_long({"gas": [9000.0] * HOURS, "solar": solar}), "ts")
+    assert wide["solar"].iloc[-10:].isna().all()
+    assert (wide["solar"].iloc[-48:-40] == 0.0).all()
+
+
+def test_pivot_short_hole_inside_the_series_is_unknown():
+    wind = [2000.0] * HOURS
+    wind[200] = None
+    wide = _pivot_and_merge_wind(_long({"gas": [900.0] * HOURS, "wind_onshore": wind}), "ts")
+    assert pd.isna(wide["wind"].iloc[200])
+    assert wide["wind"].iloc[[199, 201]].tolist() == [2000.0, 2000.0]
+
+
+def test_pivot_tiny_fuel_missing_does_not_hide_the_total():
+    oil = [3.0] * (HOURS - 4) + [None] * 4
+    wide = _pivot_and_merge_wind(_long({"gas": [9000.0] * HOURS, "oil": oil}), "ts")
+    assert wide["oil"].iloc[-1] == 0.0
+    assert wide["total_mw"].iloc[-1] == 9000.0
+
+
+def test_pivot_fuel_never_reported_is_zero():
+    wide = _pivot_and_merge_wind(_long({"gas": [9000.0] * 48}), "ts")
+    assert (wide["nuclear"] == 0.0).all()
+    assert (wide["wind"] == 0.0).all()
+
+
+def test_pivot_one_zone_gap_leaves_the_other_zone_alone():
+    a = _long({"gas": [900.0] * HOURS, "wind_onshore": [500.0] * (HOURS - 3) + [None] * 3})
+    b = _long({"gas": [900.0] * HOURS, "wind_onshore": [500.0] * HOURS}, zone="FR")
+    wide = _pivot_and_merge_wind(pd.concat([a, b], ignore_index=True), "ts").set_index("zone")
+    assert wide.loc["DE-LU", "wind"].isna().sum() == 3
+    assert wide.loc["FR", "wind"].isna().sum() == 0
+
+
+def _daily_long(share_last: float, days=20):
+    dates = pd.date_range("2026-12-01", periods=days, freq="D").date
+    rows = [("DE-LU", d, "gas", 9000.0, 96) for d in dates]
+    rows += [("DE-LU", d, "solar", 1400.0, 96) for d in dates[:-1]]
+    if share_last > 0:
+        rows.append(("DE-LU", dates[-1], "solar", 1400.0, int(96 * share_last)))
+    return pd.DataFrame(rows, columns=["zone", "gen_date", "tech", "mw", "n"])
+
+
+def _all_unknown(gaps):
+    return dict.fromkeys(gaps, True)
+
+
+@pytest.mark.parametrize(("share", "known"), [(0.0, False), (0.5, False), (0.8, True)])
+def test_pivot_daily_needs_three_quarters_of_the_usual_slots(share, known):
+    wide = _pivot_and_merge_wind(_daily_long(share), "gen_date", probe=_all_unknown)
+    assert wide["solar"].notna().iloc[-1] == known
+    assert wide["total_mw"].notna().iloc[-1] == known
+
+
+def test_pivot_daily_gap_judged_a_real_zero_is_zero():
+    wide = _pivot_and_merge_wind(
+        _daily_long(0.0), "gen_date", probe=lambda gaps: dict.fromkeys(gaps, False)
+    )
+    assert wide["solar"].iloc[-1] == 0.0
+    assert wide["total_mw"].iloc[-1] == 9000.0
+
+
+def test_pivot_daily_daylight_only_solar_is_not_a_gap():
+    long = _daily_long(1.0)
+    long.loc[long["tech"] == "solar", "n"] = 40
+    wide = _pivot_and_merge_wind(long, "gen_date", probe=_all_unknown)
+    assert (wide["solar"] == 1400.0).all()
+
+
+def _rows(start: str, values: list[float]):
+    return pd.DataFrame({"ts": pd.date_range(start, periods=len(values), freq="h"), "mw": values})
+
+
+@pytest.mark.parametrize(("last_mw", "unknown"), [(30000.0, True), (150.0, False)])
+def test_judge_daily_gap_looks_at_the_output_just_before_it(last_mw, unknown):
+    day = pd.Timestamp("2026-12-27")
+    rows = _rows("2026-12-25 23:00", [20000.0] * 29 + [last_mw])  # stops at 05:00 CET
+    assert _judge_rows(Gap("DE-LU", "wind_onshore", day, day, 19000.0), rows) is unknown
+
+
+@pytest.mark.parametrize("day", ["2026-03-29", "2026-10-25", "2026-12-27"])
+def test_judge_daily_solar_gap_over_midday_is_unknown_also_when_clocks_change(day):
+    first = pd.Timestamp(day)
+    night = _rows(str(first - pd.Timedelta(hours=8)), [0.01] * 7)
+    assert _judge_rows(Gap("DE-LU", "solar", first, first, 1400.0), night) is True
+
+
+def test_judge_daily_solar_gap_after_dark_is_zero():
+    first = pd.Timestamp("2026-12-27")
+    rows = _rows("2026-12-26 23:00", [100.0] * 15)  # until 14:00 CET, then nothing
+    assert _judge_rows(Gap("DE-LU", "solar", first, first, 1400.0), rows) is False
+
+
+def test_latest_is_the_last_complete_day():
+    wide = _pivot_and_merge_wind(_daily_long(0.0), "gen_date", probe=_all_unknown)
+    wide["gen_date"] = wide["gen_date"].astype(str)
+    latest = _build_generation_latest_from_daily(wide)
+    assert latest["gen_date"].tolist() == ["2026-12-19"]
+    assert latest["total_mw"].tolist() == [10400.0]
+
+
+def test_latest_zone_with_no_complete_day_is_still_listed():
+    daily = pd.DataFrame(
+        {"zone": ["XX", "XX"], "gen_date": ["2026-12-01", "2026-12-02"], "total_mw": [None, None]}
+    )
+    assert _build_generation_latest_from_daily(daily)["gen_date"].tolist() == ["2026-12-02"]

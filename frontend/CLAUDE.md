@@ -163,6 +163,8 @@ Section-local chart helpers and tooltip components stay co-located with their se
 - `StaleBanner` warns on the age of the data (see Routing above). Use `variant="overlay"` on map pages and
   `variant="inline"` on scrollable ones, and pass the page's `datasetKey` (type `DatasetKey` in
   `lib/freshness.ts`). It judges age from the per-source `freshness` list in `/api/meta`.
+- A null fuel is not published yet, 0 is a real zero: build stacked generation charts with `stackPoint`
+  (`lib/genMix.ts`), never `?? 0`.
 - A chart must not draw across a data gap. Emit `null` for absent periods so recharts breaks
   the line; see `buildIslandHistory` for why (19 months EDF never published would otherwise
   render as a clean segment).

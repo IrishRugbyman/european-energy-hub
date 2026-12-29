@@ -5023,7 +5023,8 @@ def generation_zones_cf():
 def generation_eu_price_re():
     """EU daily average power price vs EU renewable penetration (merit order effect).
 
-    Simple average across all zones with >=10 zones reporting that day.
+    Simple average across all zones with >=10 zones reporting that day. A day is left out when the
+    zones whose generation is not fully published usually make more than 2% of the total.
     RE% = (wind + solar + hydro) / total, weighted by each zone's total_mw.
     """
     df = db.query("""
@@ -5035,12 +5036,18 @@ def generation_eu_price_re():
             GROUP BY price_date
             HAVING COUNT(DISTINCT zone) >= 10
         ),
+        usual AS (
+            SELECT zone, AVG(total_mw) AS usual_mw FROM generation_daily GROUP BY zone
+        ),
         gen_re AS (
             SELECT gen_date,
-                   SUM(wind + solar + hydro) / NULLIF(SUM(total_mw), 0) * 100 AS re_pct
-            FROM generation_daily
+                   SUM(wind + solar + hydro) FILTER (WHERE total_mw IS NOT NULL)
+                       / NULLIF(SUM(total_mw), 0) * 100 AS re_pct
+            FROM generation_daily JOIN usual USING (zone)
             GROUP BY gen_date
             HAVING COUNT(DISTINCT zone) >= 10
+               AND COALESCE(SUM(usual_mw) FILTER (WHERE total_mw IS NULL), 0)
+                   <= 0.02 * SUM(usual_mw)
         )
         SELECT p.price_date::VARCHAR AS price_date,
                p.eu_avg_eur,
@@ -5067,10 +5074,20 @@ def generation_eu_carbon_intensity():
     """EU-aggregate daily carbon intensity (gCO2/kWh) plus RE% and fossil% for the last 2 years.
 
     Uses standard IPCC emission factors (gCO2/kWh): coal=820, gas=490, oil=650.
-    Only dates with >=5 reporting zones included to avoid incomplete aggregates.
+    Only dates with >=5 reporting zones included to avoid incomplete aggregates, and not those where
+    the zones whose generation is not fully published usually make more than 2% of the total.
     """
     df = db.query("""
-        WITH daily_eu AS (
+        WITH usual AS (
+            SELECT zone, AVG(total_mw) AS usual_mw FROM generation_daily GROUP BY zone
+        ),
+        unknown AS (
+            SELECT gen_date
+            FROM generation_daily JOIN usual USING (zone)
+            GROUP BY gen_date
+            HAVING SUM(usual_mw) FILTER (WHERE total_mw IS NULL) > 0.02 * SUM(usual_mw)
+        ),
+        daily_eu AS (
             SELECT gen_date,
                 SUM(coal * 820 + gas * 490 + oil * 650) / NULLIF(SUM(total_mw), 0) AS ci,
                 SUM(solar + wind + hydro + biomass) / NULLIF(SUM(total_mw), 0) * 100 AS re_pct,
@@ -5078,6 +5095,7 @@ def generation_eu_carbon_intensity():
                 COUNT(DISTINCT zone) AS n_zones
             FROM generation_daily
             WHERE total_mw > 0 AND gen_date >= CURRENT_DATE - INTERVAL '2 years'
+              AND gen_date NOT IN (SELECT gen_date FROM unknown)
             GROUP BY gen_date
             HAVING COUNT(DISTINCT zone) >= 5
         )
@@ -5304,7 +5322,9 @@ def generation_eu_hourly():
     """EU-34 aggregate generation by fuel type, last 48h at hourly resolution.
 
     Averages 15-min actuals per zone per hour then sums across zones.
-    Only hours with >= 28 zones reporting are included (filters early/late incomplete hours).
+    Only hours with >= 28 zones reporting are included (filters early/late incomplete hours), and
+    not those where the zones with an unpublished fuel usually make more than 2% of the total. The
+    48 hours end at the last hour kept.
     """
     df = db.query("""
         WITH hourly_zone AS (
@@ -5319,8 +5339,21 @@ def generation_eu_hourly():
                    AVG(biomass)  AS biomass,
                    AVG(geothermal + oil + other) AS other
             FROM generation_hourly_recent
-            WHERE ts >= (SELECT MAX(ts) - INTERVAL 48 HOURS FROM generation_hourly_recent)
             GROUP BY zone, DATE_TRUNC('hour', ts AT TIME ZONE 'UTC')
+        ),
+        totals AS (
+            SELECT *,
+                   wind + solar + hydro + nuclear + gas + coal + biomass + other AS total,
+                   AVG(wind + solar + hydro + nuclear + gas + coal + biomass + other)
+                       OVER (PARTITION BY zone) AS usual_mw
+            FROM hourly_zone
+        ),
+        complete AS (
+            SELECT hour_utc
+            FROM totals
+            GROUP BY hour_utc
+            HAVING COUNT(DISTINCT zone) >= 28
+               AND COALESCE(SUM(usual_mw) FILTER (WHERE total IS NULL), 0) <= 0.02 * SUM(usual_mw)
         )
         SELECT STRFTIME(hour_utc, '%Y-%m-%dT%H:00Z') AS ts,
                ROUND(SUM(wind), 0)     AS wind,
@@ -5333,8 +5366,9 @@ def generation_eu_hourly():
                ROUND(SUM(other), 0)    AS other_fuel,
                COUNT(DISTINCT zone)    AS n_zones
         FROM hourly_zone
+        WHERE hour_utc IN (SELECT hour_utc FROM complete)
+          AND hour_utc > (SELECT MAX(hour_utc) - INTERVAL 48 HOURS FROM complete)
         GROUP BY hour_utc
-        HAVING COUNT(DISTINCT zone) >= 28
         ORDER BY hour_utc
     """)
     if df is None or df.empty:
@@ -5522,7 +5556,7 @@ def generation_eu_monthly_fuel_mix():
                ROUND(AVG(COALESCE(oil, 0) + COALESCE(geothermal, 0) + COALESCE(other, 0))
                      / NULLIF(AVG(total_mw), 0) * 100, 1)               AS other_pct
         FROM generation_daily
-        WHERE gen_date >= '2022-01-01'::DATE
+        WHERE gen_date >= '2022-01-01'::DATE AND total_mw IS NOT NULL
         GROUP BY EXTRACT('month' FROM gen_date)
         ORDER BY 1
     """)

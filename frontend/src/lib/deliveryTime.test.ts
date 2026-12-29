@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPriceHeatmap, clockLabel, dayLabel, deliveryTime, hourTicks, lastDeliveryDays, parseUtc } from './deliveryTime'
+import { buildPriceHeatmap, clockLabel, dayLabel, deliveryTime, hourTicks, parseUtc } from './deliveryTime'
 
 /** Hourly points from a UTC start; the price is the index, so a shifted hour shows. */
 const series = (startUtc: string, n: number) =>
@@ -66,14 +66,9 @@ describe('buildPriceHeatmap', () => {
   })
 })
 
-describe('lastDeliveryDays', () => {
-  it('counts whole delivery days back from the data, not from now', () => {
-    const pts = lastDeliveryDays(series('2020-01-01T23:00:00Z', 72), 2)
-    expect(pts).toHaveLength(48)
-    expect(new Set(pts.map((p) => p.day))).toEqual(new Set(['2020-01-03', '2020-01-04']))
-  })
+describe('hourTicks', () => {
   it('puts ticks on full hours of the delivery clock', () => {
-    const ticks = hourTicks(lastDeliveryDays(series('2026-12-28T23:00:00Z', 24), 1), 6)
+    const ticks = hourTicks(series('2026-12-28T23:00:00Z', 24).map((p) => ({ t: parseUtc(p.ts) })), 6)
     expect(ticks.map(clockLabel)).toEqual(['00:00', '06:00', '12:00', '18:00'])
   })
 })

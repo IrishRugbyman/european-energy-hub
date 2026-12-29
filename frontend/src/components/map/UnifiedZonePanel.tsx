@@ -34,7 +34,8 @@ import type { PriceLayer } from '@/components/map/EuroMap'
 import { priceScale } from '@/lib/priceView'
 import { PriceDayChart } from '@/components/power/PriceDayChart'
 import { buildIslandHistory } from '@/lib/island'
-import { buildPriceHeatmap, clockLabel, dayLabel, hourTicks, lastDeliveryDays, type HeatmapRow } from '@/lib/deliveryTime'
+import { buildPriceHeatmap, clockLabel, dayLabel, hourTicks, type HeatmapRow } from '@/lib/deliveryTime'
+import { genDayByHour, stackPoint, type Mix } from '@/lib/genMix'
 
 type TrendWindow = '3M' | '1Y' | 'ALL'
 type DailyWindow = '1Y' | '2Y'
@@ -154,7 +155,8 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
 
   const allGenDaily = genData?.daily ?? []
   const genDailyChart = buildGenDailyChart(allGenDaily, genWindow)
-  const genHourlyChart = buildGenHourlyChart(genData?.hourly ?? [])
+  // The zone's last complete day, which runs a day or two behind: never "the last 24 hours".
+  const { points: genHourlyChart, unpublished } = genDayByHour(genData?.hourly ?? [], genData?.gen_date)
 
   const latestFuels = buildFuelBreakdown(genItem)
   const capacityFactorChart = buildCapacityFactorChart(capacityData?.daily ?? [])
@@ -339,7 +341,7 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
           <p className="text-xs text-muted-foreground mb-2">
             Fuel mix
             {genItem?.total_mw != null ? ` - ${(genItem.total_mw / 1000).toFixed(1)} GW` : ''}
-            {genData?.gen_date ? ` - ${genData.gen_date}` : ''}
+            {genItem?.gen_date ? ` - ${genItem.gen_date}` : ''}
           </p>
           {latestFuels.length > 0 ? (
             <div className="grid grid-cols-2 gap-x-3 gap-y-1">
@@ -357,6 +359,8 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
                 </div>
               ))}
             </div>
+          ) : genItem != null && genItem.total_mw == null ? (
+            <p className="text-xs text-muted-foreground">Not published in full for this day.</p>
           ) : genLoading ? (
             <Placeholder />
           ) : (
@@ -405,6 +409,11 @@ export function UnifiedZonePanel({ zone, powerLatest, genItem, onClose, selected
                 </AreaChart>
               </ResponsiveContainer>
               <FuelLegend fuels={latestFuels.map((f) => f.fuel)} />
+              {unpublished.length > 0 && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Later hours are left out: {unpublished.join(' and ')} not published yet.
+                </p>
+              )}
             </>
           ) : (
             <NoData />
@@ -1040,32 +1049,15 @@ function buildFuelBreakdown(item: GenMapItem | null): { fuel: string; mw: number
     .sort((a, b) => b.mw - a.mw)
 }
 
-function buildGenHourlyChart(
-  hourly: { ts: string; wind?: number | null; solar?: number | null; hydro?: number | null; nuclear?: number | null; gas?: number | null; coal?: number | null; biomass?: number | null; oil?: number | null; geothermal?: number | null; other?: number | null }[],
-) {
-  // The last day the zone published, which runs a day or two behind: never "the last 24 hours".
-  return lastDeliveryDays(hourly, 1)
-    .map(({ t, row: p }) => {
-      return {
-        t,
-        wind: p.wind ?? 0, solar: p.solar ?? 0, hydro: p.hydro ?? 0,
-        nuclear: p.nuclear ?? 0, biomass: p.biomass ?? 0, gas: p.gas ?? 0,
-        oil: p.oil ?? 0, coal: p.coal ?? 0, geothermal: p.geothermal ?? 0, other: p.other ?? 0,
-      }
-    })
-}
-
 function buildGenDailyChart(
-  daily: { gen_date: string; renewable_pct: number | null; solar?: number | null; wind?: number | null; hydro?: number | null; gas?: number | null; coal?: number | null; nuclear?: number | null; biomass?: number | null; geothermal?: number | null; oil?: number | null; other?: number | null }[],
+  daily: ({ gen_date: string; renewable_pct: number | null } & Mix)[],
   window: TrendWindow,
 ) {
   const cutoff = window === '3M' ? daily.length - 90 : window === '1Y' ? daily.length - 365 : 0
   return daily.slice(Math.max(0, cutoff)).map((pt) => ({
     gen_date: pt.gen_date,
     renewable_pct: pt.renewable_pct,
-    wind: pt.wind ?? 0, solar: pt.solar ?? 0, hydro: pt.hydro ?? 0,
-    nuclear: pt.nuclear ?? 0, biomass: pt.biomass ?? 0, gas: pt.gas ?? 0,
-    oil: pt.oil ?? 0, coal: pt.coal ?? 0, geothermal: pt.geothermal ?? 0, other: pt.other ?? 0,
+    ...stackPoint(pt),
   }))
 }
 

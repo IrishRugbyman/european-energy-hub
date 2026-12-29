@@ -76,10 +76,10 @@ function EuGenHourlyChart({ rows }: { rows: EuGenHourlyPoint[] }) {
   return (
     <div className="bg-card border border-border rounded-lg p-4 mb-4">
       <div className="flex flex-wrap items-center gap-4 mb-2">
-        <h2 className="text-sm font-semibold text-foreground">EU-34 Real-time Generation Stack (MW) - last 48h</h2>
+        <h2 className="text-sm font-semibold text-foreground">EU-34 Generation Stack (MW) - last 48 published hours</h2>
         {lastRePct != null && (
           <span className="text-xs font-mono bg-secondary px-1.5 py-0.5 rounded text-foreground">
-            RE% now: {lastRePct.toFixed(0)}%
+            RE% {last.ts.slice(0, 16).replace('T', ' ')} UTC: {lastRePct.toFixed(0)}%
           </span>
         )}
         {lastTotal != null && (
@@ -89,7 +89,7 @@ function EuGenHourlyChart({ rows }: { rows: EuGenHourlyPoint[] }) {
         )}
       </div>
       <p className="text-xs text-muted-foreground mb-3">
-        15-min actuals averaged per hour, summed across all reporting zones. Requires 28+ zones.
+        15-min actuals averaged per hour, summed across all reporting zones. Requires 28+ zones, and ends where a large zone has a fuel not published yet.
       </p>
       <ResponsiveContainer width="100%" height={220}>
         <AreaChart data={rows} margin={{ top: 4, right: 8, bottom: 20, left: 0 }}>

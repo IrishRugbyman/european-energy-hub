@@ -1,5 +1,19 @@
 # Energy Hub Changelog
 
+## 2026-12-29 - Generation not published yet is no longer shown as 0 MW
+
+- German wind fell from 38 GW to 0 at 19:00 on 27 Dec and solar was 0 all day: the hours were not published yet. market-data's
+  fetcher stores no zeros, so an absent row is either a real zero or a gap, and `_pivot_and_merge_wind` made both 0.
+- An absent value is now unknown when the fuel was running just before (at least 25% of its last week's mean), or for solar when the
+  gap covers midday, for gaps up to 3 days in a fuel above 1% of the zone's output. Otherwise it is 0. On 26-27 Dec this agrees with
+  the zeros and blanks ENTSO-E sends for NL, GR and IE-SEM.
+- A total or renewable share with an unknown fuel is unknown. `generation_latest` is the last complete day (DE-LU: 26 Dec, 66%
+  renewable, where 27 Dec read 74% without its solar). No published value changed; 241 of 102,199 zone-days lose their total.
+- Sums over Europe leave out an hour or day when the zones not fully published usually make over 2% of the total.
+- The zone panel shows the last complete day and names the fuels still to come; a stack with an unknown fuel breaks instead of dropping.
+- Known limit: Portugal's wind on 28 April 2025 (the blackout) counts as unknown, not zero.
+- Not changed: `generation_forecast_daily`, which the frozen models are fitted on, still reads absent as 0.
+
 ## 2026-12-28 - /power: the map hour by hour, a new layout, zones compared
 
 - Time bar under the price map: play a day, drag to an hour, step through the last 8 delivery days. New endpoint
