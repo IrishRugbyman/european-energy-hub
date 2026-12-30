@@ -82,6 +82,11 @@
 - The side panel sits beside the map instead of over its buttons, and the zone table shows its RE% column.
 - Luxembourg and Northern Ireland are filled: `frontend/scripts/extend_bidding_zones.py` adds them to DE-LU and IE-SEM.
 
+## 2026-12-28 - Browsers ask for a new version of the page at every visit
+
+- After a deploy, a browser that had visited before kept showing the old site: nginx sent the page with no `Cache-Control`, so the
+  browser guessed how long to keep it. `nginx-energy.conf` now sends `no-cache` for pages, as freight does; `/assets/` stays cached.
+
 ## 2026-12-28 - /track-record: an unknown tab name no longer shows an empty page
 
 - `?desk=nonsense` selected no tab. The router keeps the raw value of a key that `validateSearch` leaves out, so `deskSearch`
