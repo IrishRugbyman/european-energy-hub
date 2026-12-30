@@ -1,5 +1,14 @@
 # Energy Hub Changelog
 
+## 2026-12-30 - The desk's stronger blends are on the track record
+
+- `/track-record` (German power price) now lists `blend_nbt_hb`, `blend_pfc_hb`, `blend_pfs_hb` and `blend_pfd_hb`: names, descriptions,
+  colours, live scores, backtest, and a live comparison with the headline. Issued every morning since 18 to 21 December, they were
+  scored but shown nowhere. The latest forecast draws the headline, the two strongest challengers and the baseline; the rest
+  stay behind the button.
+- Backtest CRPS against the headline: -8%, -15%, -17% (596 days) and -23% (586 days).
+- "Built with PriorLabs-TabPFN" stands under the page's title: the licence asks for it wherever those forecasts are shown.
+
 ## 2026-12-29 - Solar on a day published only until the evening
 
 - In zones that report solar at night too, a day with missing hours kept the average of the hours it had: DE-LU showed 2.8 GW for

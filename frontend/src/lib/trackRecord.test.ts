@@ -46,14 +46,17 @@ describe('deskSearch', () => {
 
 describe('groupLatest', () => {
   const m = (...ids: string[]) => ids.map((model) => ({ model }))
-  it('puts the headline first, then the challenger and the baseline', () => {
-    const g = groupLatest(m('naive_d1', 'fund_wx', 'blend_wx2_hb', 'blend_wx_hb'))
-    expect(g.featured).toEqual(m('blend_wx_hb', 'blend_wx2_hb', 'naive_d1'))
-    expect(g.others).toEqual(m('fund_wx'))
+  it('puts the headline first, then the two strongest challengers and the baseline', () => {
+    const g = groupLatest(m('naive_d1', 'fund_wx', 'blend_wx2_hb', 'blend_pfs_hb', 'blend_wx_hb', 'blend_pfd_hb'))
+    expect(g.featured).toEqual(m('blend_wx_hb', 'blend_pfd_hb', 'blend_pfs_hb', 'naive_d1'))
+    expect(g.others).toEqual(m('fund_wx', 'blend_wx2_hb'))
   })
-  it('leaves out trials the page does not describe', () => {
-    const g = groupLatest(m('pfn_nbc', 'blend_pfs_hb', 'naive_d1'))
-    expect([...g.featured, ...g.others]).toEqual(m('naive_d1'))
+  it('does without a challenger that has not been issued yet', () => {
+    expect(groupLatest(m('blend_pfs_hb', 'blend_wx_hb')).featured).toEqual(m('blend_wx_hb', 'blend_pfs_hb'))
+  })
+  it('leaves out the building blocks the page does not describe', () => {
+    const g = groupLatest(m('pfn_nbs', 'ddnn_nbs_cal', 'gbm_nbt_cal', 'blend_pfc_hb', 'naive_d1'))
+    expect([...g.featured, ...g.others]).toEqual(m('naive_d1', 'blend_pfc_hb'))
   })
 })
 
@@ -254,6 +257,17 @@ describe('live evidence', () => {
     expect(evidenceText({ evalue: 19.97, evalue_max: 19.97 })).toBe('not enough evidence yet')
     expect(evidenceText({ evalue: 20, evalue_max: 20 })).toBe('better, shown live')
     expect(evidenceText({ evalue: 12, evalue_max: 25.04 })).toBe('better, shown live (peak 25.0)')
+  })
+})
+
+describe('blends', () => {
+  const blends = ['blend_wx_hb', 'blend_wx2_hb', 'blend_nbt_hb', 'blend_pfc_hb', 'blend_pfs_hb', 'blend_pfd_hb']
+  it('each have a name and a colour of their own', () => {
+    expect(new Set(blends.map(modelLabel)).size).toBe(blends.length)
+    for (const b of blends) expect(modelLabel(b)).not.toBe(b)
+    const colours = blends.map((b) => MODEL_COLORS[b])
+    expect(colours).not.toContain(undefined)
+    expect(new Set(colours).size).toBe(blends.length)
   })
 })
 

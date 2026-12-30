@@ -57,7 +57,10 @@ SUBJECT = "DE-LU"
 #: own past forecasts: ``gbm_wx_q_cal`` from 2026-12-12 and, from 2026-12-13, ``gbm_wx_q_cal_xs``
 #: (same map, far tails extended), ``fund_wx_dt_cal`` and ``gbm_wx_cal``. The last three are the
 #: components of ``blend_wx_hb``, the headline model from that day (phase 8). ``blend_wx2_hb`` is its
-#: challenger, issued from 2026-12-14; its own components are in the ledger but not listed here.
+#: challenger, issued from 2026-12-14, and four more follow it: ``blend_nbt_hb`` (neighbouring countries),
+#: ``blend_pfc_hb`` (plus TabPFN), ``blend_pfs_hb`` (better solar) and ``blend_pfd_hb`` (plus the published
+#: neural network). Their own components are in the ledger but not listed here. A page that shows one of
+#: the last three must carry "Built with PriorLabs-TabPFN" (forecast-desk ``docs/LICENSE-TabPFN.md``).
 MODELS: tuple[str, ...] = (
     "naive_d1",
     "snaive_d7",
@@ -81,6 +84,10 @@ MODELS: tuple[str, ...] = (
     "gbm_wx_q_cal_xs",
     "blend_wx_hb",
     "blend_wx2_hb",
+    "blend_nbt_hb",
+    "blend_pfc_hb",
+    "blend_pfs_hb",
+    "blend_pfd_hb",
     "fund_d1fc_cal",
 )
 BASELINE = "naive_d1"
@@ -88,7 +95,14 @@ BASELINE = "naive_d1"
 MIN_PAIRED_DAYS = 20
 COVERAGES = (0.5, 0.8, 0.9, 0.98)
 #: ``(model, reference)`` pairs of the live evidence table.
-EVIDENCE_PAIRS = (("blend_wx_hb", BASELINE), ("blend_wx2_hb", "blend_wx_hb"))
+EVIDENCE_PAIRS = (
+    ("blend_wx_hb", BASELINE),
+    ("blend_wx2_hb", "blend_wx_hb"),
+    ("blend_nbt_hb", "blend_wx_hb"),
+    ("blend_pfc_hb", "blend_wx_hb"),
+    ("blend_pfs_hb", "blend_wx_hb"),
+    ("blend_pfd_hb", "blend_wx_hb"),
+)
 #: Same value as the desk's ``config.SCARCITY_MULTIPLE``. A multiple and not a price: the gas SRMC
 #: doubled in 2026, so a fixed cut would select expensive gas instead of scarce power.
 SCARCITY_MULTIPLE = 1.5

@@ -264,6 +264,15 @@ def test_evidence_pairs_only_common_observed_days_and_omits_a_pair_without_any()
     assert list(e["model"]) == ["blend_wx_hb"] and list(e["n_days"]) == [1]
 
 
+def test_evidence_compares_every_challenger_blend_with_the_headline():
+    blends = ["blend_wx2_hb", "blend_nbt_hb", "blend_pfc_hb", "blend_pfs_hb", "blend_pfd_hb"]
+    rows = [
+        _point_row(i, m, "2026-12-30", 50.0, 50.0) for i, m in enumerate(["blend_wx_hb", *blends])
+    ]
+    e = _evidence(rows)
+    assert list(e["model"]) == blends and set(e["reference"]) == {"blend_wx_hb"}
+
+
 def test_issue_srmc_reads_the_close_two_days_before_delivery():
     """Delivery Monday 2026-10-26, the day after the clock change: Saturday has no close, so the
     Friday one counts and Sunday's and Monday's must not."""

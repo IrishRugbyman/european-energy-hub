@@ -38,6 +38,7 @@ import {
   modelLabel,
   orderByModels,
   pairedText,
+  TABPFN_NOTICE,
 } from '@/lib/trackRecord'
 import { cn, fmt, fmtPct } from '@/lib/utils'
 import { BatteryRecord } from '@/components/track/BatteryRecord'
@@ -129,6 +130,11 @@ function PowerPriceRecord() {
             {s.built_at && ` · table built ${s.built_at.slice(0, 16).replace('T', ' ')} UTC`}
           </p>
         )}
+        <p className="text-sm">
+          <a href="https://priorlabs.ai" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+            {TABPFN_NOTICE}
+          </a>
+        </p>
       </header>
 
       {summary.isLoading && <p className="text-sm text-muted-foreground">Loading the track record...</p>}

@@ -117,6 +117,22 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
     label: 'Blend with two weather models (challenger)',
     desc: 'The headline blend with its wind and solar output averaged over two weather models (ECMWF and ICON-EU) instead of ECMWF alone. On the 590 days both cover, CRPS 11.01 vs 11.40 (-3.5%, Diebold-Mariano p < 0.001); scarcity -3.2% (p = 0.08), below zero +0.7% (p = 0.54). Issued at 10:50 from 2026-12-14 beside the headline, which it can replace only on its live record: the decision is due after 60 shared live days.',
   },
+  blend_nbt_hb: {
+    label: 'Blend + neighbouring countries (challenger)',
+    desc: "The blend with two weather models, plus the expected load, wind and solar of Germany's neighbours (FR, NL, BE, AT, CZ, PL, DK), which help set its price. Backtest, 596 days: CRPS 8% below the headline. Issued at 10:50 from 2026-12-18.",
+  },
+  blend_pfc_hb: {
+    label: 'Blend + neighbours + TabPFN (challenger)',
+    desc: 'The blend with neighbouring countries, plus a fourth model: TabPFN, a network trained in advance on other tables, which reads the past days of each hour as examples. Backtest, 596 days: CRPS 15% below the headline. Issued late in the morning from 2026-12-20, before the auction.',
+  },
+  blend_pfs_hb: {
+    label: 'Blend + TabPFN + better solar (challenger)',
+    desc: 'The same four models on a better solar estimate: 32 weather points, tilted panels, and a correction from the output of the last fortnight. Backtest, 596 days: CRPS 17% below the headline. Issued late in the morning from 2026-12-21, before the auction.',
+  },
+  blend_pfd_hb: {
+    label: 'Full blend with neural network (challenger)',
+    desc: 'The four models above plus a neural network from the research literature, trained again every day. The best score of the backtest: on 586 days, CRPS 23% below the headline. On trial: its first live runs decide whether it stays.',
+  },
   fund_wx2_dt: { label: 'Fundamental + two weather models + calendar', desc: COMPONENT_WX2 },
   fund_wx2_dt_cal: { label: 'Fundamental + two weather models + calendar, calibrated', desc: COMPONENT_WX2 },
   gbm_wx2: { label: 'LightGBM + two weather models', desc: COMPONENT_WX2 },
@@ -132,13 +148,26 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
 
 export const HEADLINE_MODEL = 'blend_wx_hb'
 /** One click away on the latest-forecast card; every other described model is in a list. */
-const FEATURED_MODELS = [HEADLINE_MODEL, 'blend_wx2_hb', 'naive_d1']
+const FEATURED_MODELS = [HEADLINE_MODEL, 'blend_pfd_hb', 'blend_pfs_hb', 'naive_d1']
+
+/**
+ * TabPFN's licence asks for this line on any page that shows its forecasts (blend_pfc_hb, blend_pfs_hb,
+ * blend_pfd_hb). It stays up whatever the tables hold: the latest forecast is read from the live ledger.
+ */
+export const TABPFN_NOTICE = 'Built with PriorLabs-TabPFN'
+
+/** Names for the weights line of a blend. Not in MODEL_INFO: that would list them as forecasts. */
+const COMPONENT_LABELS: Record<string, string> = {
+  fund_nbt_dt_cal: 'Fundamental + weather + neighbours, calibrated',
+  gbm_nbt_cal: 'LightGBM + weather + neighbours, calibrated',
+  gbm_nbt_q_cal_xs: 'LightGBM direct quantiles + neighbours, calibrated, wider far tails',
+}
 
 /** Models this page describes; the others are trials (see groupLatest). */
 export const isDescribed = (m: { model: string }): boolean => m.model in MODEL_INFO
 
 /** Split the latest forecasts into the featured ones, headline first, and the rest. Models this page
- *  does not describe are trials: they stay off it (the TabPFN ones also need a licence notice). */
+ *  does not describe are trials or building blocks: they stay off it. */
 export function groupLatest<T extends { model: string }>(models: T[]): { featured: T[]; others: T[] } {
   const known = models.filter(isDescribed)
   return {
@@ -147,7 +176,7 @@ export function groupLatest<T extends { model: string }>(models: T[]): { feature
   }
 }
 
-export const modelLabel = (m: string): string => MODEL_INFO[m]?.label ?? m
+export const modelLabel = (m: string): string => MODEL_INFO[m]?.label ?? COMPONENT_LABELS[m] ?? m
 
 /** Fixed series colours per model (data colours, same hues as the Tools pages). */
 export const MODEL_COLORS: Record<string, string> = {
@@ -167,6 +196,10 @@ export const MODEL_COLORS: Record<string, string> = {
   gbm_wx_q_cal_xs: 'hsl(15 55% 45%)',
   blend_wx_hb: 'hsl(95 65% 55%)',
   blend_wx2_hb: 'hsl(60 80% 50%)',
+  blend_nbt_hb: 'hsl(75 55% 38%)',
+  blend_pfc_hb: 'hsl(120 45% 40%)',
+  blend_pfs_hb: 'hsl(155 70% 42%)',
+  blend_pfd_hb: 'hsl(0 0% 95%)',
   stack_wx: 'hsl(170 65% 48%)',
   fund_wx_h: 'hsl(250 50% 70%)',
   gbm_wx_h: 'hsl(330 55% 70%)',
