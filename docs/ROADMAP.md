@@ -151,7 +151,7 @@ meta (key VARCHAR PRIMARY KEY, value VARCHAR)   -- refreshed_at_gas, refreshed_a
 ```
 
 Spread formulas (constants identical to `market-data/transforms/power.py` and
-`research/spark-dark/`; import or copy the constants, do not invent new ones):
+`power/spark-dark/`; import or copy the constants, do not invent new ones):
 - `CSS = power - TTF/0.49 - EUA*0.364`
 - `CDS = power - (coal_usd_t*0.92/EURUSD)/6.978/0.36 ... ` use the exact spark-dark
   implementation: `CDS = power - (coal_usd_t*0.92/6.978)/0.36 - EUA*0.96`
