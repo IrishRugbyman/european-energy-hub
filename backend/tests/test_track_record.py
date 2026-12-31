@@ -413,6 +413,33 @@ def naive_day_mod() -> int:
     return (FIRST_DAY + timedelta(days=26)).toordinal() % 3
 
 
+def test_latest_names_the_load_source_only_where_the_desk_marked_it(tmp_path, monkeypatch):
+    import duckdb
+    from fastapi.testclient import TestClient
+
+    from tests.track_record_fixture import seed_into
+
+    scored, pending = ledger_frames()
+    pending = pending.copy()
+    pending["prediction"] = [
+        {**p, "load_source": "backup"} if m == "fund_causal" else p
+        for m, p in zip(pending["model"], pending["prediction"], strict=True)
+    ]
+    path = tmp_path / "energy_hub.duckdb"
+    conn = duckdb.connect(str(path))
+    seed_into(conn, _build(scored, pending, pd.DataFrame()))
+    conn.close()
+    monkeypatch.setenv("ENERGY_DB", str(path))
+    from app.main import app
+
+    with TestClient(app) as c:
+        got = {
+            m["model"]: m["load_source"] for m in c.get("/api/track-record/latest").json()["models"]
+        }
+    assert got.pop("fund_causal") == "backup"
+    assert got and set(got.values()) == {None}
+
+
 def test_latest_carries_the_actual_once_the_day_is_scored(tmp_path, monkeypatch):
     import duckdb
     from fastapi.testclient import TestClient

@@ -34,6 +34,7 @@ import {
   groupLatest,
   isDescribed,
   liveLabel,
+  LOAD_BACKUP_NOTE,
   metricRows,
   modelLabel,
   orderByModels,
@@ -247,6 +248,7 @@ function LatestForecast({
                 `Scored. ${hit == null ? '' : `${fmtPct(hit * 100, 0)} of the 24 hours fell inside p10-p90 (80 % expected over many days).`}`}
               {current.status === 'no_observation' && 'The realised prices never arrived for this day, so it is excluded from every metric.'}
               {current.status === 'unscorable' && 'This row could not be scored and is excluded from every metric.'}
+              {current.load_source && ` ${LOAD_BACKUP_NOTE}`}
               {' '}{MODEL_INFO[current.model]?.desc}
             </p>
           </div>

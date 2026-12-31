@@ -147,6 +147,10 @@ export const MODEL_INFO: Record<string, ModelInfo> = {
 }
 
 export const HEADLINE_MODEL = 'blend_wx_hb'
+/** Under a forecast issued without ENTSO-E's DE-LU load total (`load_source` is set). */
+export const LOAD_BACKUP_NOTE =
+  "ENTSO-E had not published the German load forecast when this was issued: it uses the sum of the four grid areas and an estimate for Luxembourg (0.04% off on average in 2025 and 2026)."
+
 /** One click away on the latest-forecast card; every other described model is in a list. */
 const FEATURED_MODELS = [HEADLINE_MODEL, 'blend_pfd_hb', 'blend_pfs_hb', 'naive_d1']
 

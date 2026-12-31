@@ -2400,6 +2400,7 @@ def track_record_latest():
                 issued_at=str(r.issued_at),
                 delivery_day=_tr_str(r.delivery_day) or "",
                 status=str(r.status),
+                load_source=pred.get("load_source"),
                 hours=hours,
             )
         )

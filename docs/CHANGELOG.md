@@ -1,5 +1,10 @@
 # Energy Hub Changelog
 
+## 2026-12-31 - Forecasts issued on the load backup say so
+
+- ENTSO-E left out the German load forecast for 1 January, and the desk's blends were lost. The desk now has a backup (forecast-desk CHANGELOG);
+  a forecast that used it says so under its chart on `/track-record`. New field `load_source` in `/api/track-record/latest`.
+
 ## 2026-12-30 - The desk's stronger blends are on the track record
 
 - `/track-record` (German power price) now lists `blend_nbt_hb`, `blend_pfc_hb`, `blend_pfs_hb` and `blend_pfd_hb`: names, descriptions,

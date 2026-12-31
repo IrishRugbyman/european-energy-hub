@@ -1591,6 +1591,8 @@ export interface TrackRecordLatestModel {
   issued_at: string
   delivery_day: string
   status: string
+  /** Set when ENTSO-E had not published the German load forecast and the desk used its backup. */
+  load_source: string | null
   hours: TrackRecordFanHour[]
 }
 

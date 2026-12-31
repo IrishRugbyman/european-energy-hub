@@ -2644,6 +2644,7 @@ class TrackRecordLatestModel(BaseModel):
     issued_at: str
     delivery_day: str
     status: str
+    load_source: str | None = None  # set when ENTSO-E's load total was missing at the issue
     hours: list[TrackRecordFanHour]
 
 
