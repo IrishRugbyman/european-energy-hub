@@ -1847,6 +1847,67 @@ class MarketPulseResponse(BaseModel):
     signal_built_at: str | None = None  # when the frozen z-score strip was fitted
 
 
+# --- Daily brief ---
+
+
+class BriefSentence(BaseModel):
+    text: str
+    facts: list[str]  # ids in ``moves``
+
+
+class BriefText(BaseModel):
+    headline: str
+    sentences: list[BriefSentence]
+    source: str  # "model" | "template"
+    model: str | None = None
+    note: str = ""  # why the template was used
+
+
+class BriefMove(BaseModel):
+    id: str
+    group: str
+    text: str
+    day: str
+    to: str
+    z: float | None
+    beats: int | None  # past changes closer to the usual one, out of n
+    n: int | None
+    in_text: bool
+
+
+class BriefDeskScore(BaseModel):
+    model: str
+    n_days: int
+    crps: float | None
+    crps_baseline: float | None
+
+
+class BriefReading(BaseModel):
+    zone: str
+    direction: str | None  # None: no open call
+    strength: str | None
+    target_date: str | None
+    n_scored: int
+    hit_rate: float | None
+    naive_hit_rate: float | None
+
+
+class BriefCalls(BaseModel):
+    window_days: int
+    desk: BriefDeskScore
+    readings: list[BriefReading]
+
+
+class BriefResponse(BaseModel):
+    as_of: str | None = None
+    built_at: str | None = None
+    text: BriefText | None = None  # None: not built yet, or the build failed (``error``)
+    moves: list[BriefMove] = []
+    missing: list[str] = []
+    calls: BriefCalls | None = None
+    error: str = ""
+
+
 # --- Holding period sensitivity ---
 
 

@@ -21,6 +21,7 @@ dependencies = [
     "imbalance",
     "pulp>=2.9",
     "lightgbm>=4.5",
+    "anthropic>=2.25,<3",
 ]
 
 [project.optional-dependencies]

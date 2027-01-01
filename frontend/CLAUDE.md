@@ -35,6 +35,9 @@ returns to the opener only on dismiss), and the grouped mobile sheet. A new page
 in `NAV_ITEMS` plus its icon in `ICONS`. `__root.tsx` keeps the About modal (which lists every
 data source and map attribution: update it when a source is added) and the 404 component.
 
+`/brief` and the block of the same name on the landing page share the query `['brief']`; the sentences come finished from the backend, only
+dates, counts and call wording are made here (`lib/brief.ts`). A snapshot without a brief: the page says so, the landing page shows nothing.
+
 `/track-record` (Tools) is the forecast desk's live record: latest forecast fan, live metrics next to the stored backtest, cumulative CRPS vs naive, backtest by year, ledger rows, methods. Its logic (labels, metric-row join, cumulative series, fan rows) is `lib/trackRecord.ts`, tested; the endpoints are `api.trackRecordSummary/Latest/Days/Explain/Importance`, staleTime 15 min. `components/track/WhyThisForecast.tsx` draws the SHAP split of one issued forecast and the average over the stored backtest; both are read from the desk's `prediction.explain`, never recomputed here. It renders an explicit empty state (no scored day yet, as on a fresh database): never draw an estimate in its place.
 
 `components/StaleBanner.tsx` says when a page's data is old (`datasetKey` = a key of `DATASETS` in the

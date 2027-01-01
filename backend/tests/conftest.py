@@ -174,9 +174,12 @@ def _seed_db(path: str) -> None:
     for doy in range(1, 367):
         for cc in ("DE", "FR", "EU"):
             base = 60.0 if cc == "DE" else (70.0 if cc == "FR" else 63.0)
+            # The EU falls 0.01 points a day further behind its average while TTF rises, or the gap
+            # is the same every day and the storage-TTF slope is noise (it was, on 1 January 2027).
+            drift = 0.01 * doy if cc == "EU" else 0.0
             conn.execute(
                 "INSERT INTO storage_seasonal VALUES (?, ?, ?, ?, ?)",
-                [cc, doy, base + (doy - 182) * 0.15, base - 10, base + 10],
+                [cc, doy, base + (doy - 182) * 0.15 + drift, base - 10, base + 10],
             )
 
     today = date.today()
@@ -1264,6 +1267,11 @@ def _seed_db(path: str) -> None:
 
     error = freeze_snapshot(path)
     assert error is None, error
+
+    from analytics.brief import finish_snapshot, template
+
+    error = finish_snapshot(path, write=lambda f: {**template(f), "source": "template"})
+    assert error == "", error
 
 
 @pytest.fixture(scope="session")

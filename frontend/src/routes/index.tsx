@@ -17,6 +17,7 @@ import {
 import { api, type MarketPulseResponse, type MarketPulseSpread, type NuclearHeatRiskResponse } from '@/lib/api'
 import { cutBadge } from '@/lib/heatCuts'
 import { shortDay } from '@/lib/freshness'
+import { longDay } from '@/lib/brief'
 
 export const Route = createFileRoute('/')({
   component: LandingPage,
@@ -351,6 +352,24 @@ function MarketPulse() {
   )
 }
 
+/** The day's brief, when there is one. /brief says why when there is none. */
+function BriefSummary() {
+  const { data } = useQuery({ queryKey: ['brief'], queryFn: api.brief, staleTime: 15 * 60_000 })
+  if (!data?.text || !data.as_of) return null
+  return (
+    <section className="pb-8" data-testid="landing-brief">
+      <p className="text-xs text-muted-foreground mb-1.5">Brief of {longDay(data.as_of)}</p>
+      <h2 className="text-lg font-semibold text-foreground text-balance mb-1.5">{data.text.headline}</h2>
+      <p className="text-sm text-muted-foreground leading-relaxed max-w-[75ch] mb-2">
+        {data.text.sentences.map((s) => s.text).join(' ')}
+      </p>
+      <Link to="/brief" className="text-sm text-primary hover:underline">
+        All moves of the day
+      </Link>
+    </section>
+  )
+}
+
 function LandingPage() {
   return (
     <div className="h-full overflow-y-auto">
@@ -372,6 +391,8 @@ function LandingPage() {
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </section>
+
+        <BriefSummary />
 
         {/* Live market numbers */}
         <MarketPulse />

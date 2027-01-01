@@ -9,6 +9,7 @@ export type DatasetKey =
   | 'prices'
   | 'imbalance'
   | 'hedge'
+  | 'brief'
   | 'us-gas'
   | 'us-power'
 

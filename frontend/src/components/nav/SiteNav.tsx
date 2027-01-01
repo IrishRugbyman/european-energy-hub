@@ -14,6 +14,7 @@ import {
   Flame,
   Globe,
   Menu,
+  Newspaper,
   Search,
   ShieldCheck,
   Target,
@@ -28,6 +29,7 @@ import { activeItem, cycleIndex, itemsOf, NAV_GROUPS, searchNav, type NavGroupId
 import { cn } from '@/lib/utils'
 
 const ICONS: Record<string, LucideIcon> = {
+  '/brief': Newspaper,
   '/gas': Flame,
   '/power': Zap,
   '/generation': Wind,
@@ -71,12 +73,12 @@ export function DesktopNav() {
   return (
     <nav aria-label="Main" className="hidden sm:flex items-center gap-1 min-w-0">
       {/* Europe: the core dashboards, inline when there is room */}
-      <div className="hidden lg:flex items-center gap-0.5">
+      <div className="hidden xl:flex items-center gap-0.5">
         {itemsOf('EU').map((item) => (
           <InlineLink key={item.to} item={item} />
         ))}
       </div>
-      <div className="lg:hidden">
+      <div className="xl:hidden">
         <GroupMenu group="EU" current={current} openGroup={openGroup} setOpenGroup={setOpenGroup} />
       </div>
       <span className="mx-1 h-4 w-px bg-border shrink-0" aria-hidden="true" />

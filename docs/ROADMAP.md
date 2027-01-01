@@ -415,15 +415,12 @@ fourth, p2_d1, was dropped (CHANGELOG). What is left is to read the records and 
 - [ ] Wind and solar forecasts of NL, BE, IT-NORD and FR reach `generation_forecast_daily` one to three days
       after DE-LU's, so their readings are older: check the per-zone ingest.
 
-### Phase 92 - Daily brief: the page a trader would open first
+### Phase 92 - Daily brief: what is left
 
-- [ ] `/brief` as the landing page: what moved since the previous gas/power day (DA by zone,
-      spreads, TTF/EUA, storage vs the 5-year band, flows), ranked by z-score of the move, not
-      a fixed list.
-- [ ] Today's live calls from the ledger with each model's trailing 30-day score.
+- [ ] Put an API key in `backend/.env.refresh`, run `scripts/replay_brief.py` (20 past days, template, Haiku and Sonnet
+      side by side), read the texts and keep the best writer. Until then the brief is the template.
 - [ ] Email digest via Resend after the 13:45 refresh (DA auction results are in by then),
-      with threshold alerts: spread residual |z| > 2, storage pace off target, heat-risk level.
-- [ ] Tests for the change-ranking and threshold logic, including a missing-zone day.
+      with threshold alerts: spread residual |z| > 2, storage pace off target, heat-risk level, and tests for the thresholds.
 
 ### Phase 93 - Usability basics
 

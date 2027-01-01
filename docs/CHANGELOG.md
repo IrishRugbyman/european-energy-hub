@@ -1,5 +1,22 @@
 # Energy Hub Changelog
 
+## 2027-01-01 - Daily brief (Phase 92)
+
+- New page `/brief`, first in the header, and its text on the landing page: what moved since the day before, the most unusual moves first.
+  Day-ahead power in 18 markets, clean spark spreads, border flows, TTF, carbon and EU gas storage, then the site's own calls and their
+  last 30 days. Endpoint `/api/brief`, table `daily_brief`, built by `analytics/brief.py` as the last pass of the refresh.
+- "Unusual" is the distance from the usual change of the same series, same weekday for power: a rise into a Saturday ranks above a larger
+  fall. The page shows it as a count ("more unusual than 50 of 51"). A market without the new day is named, never filled with its old price.
+- TTF and carbon are dated to the day they traded: `prices_daily` carries the last price forward, which reads as "unchanged".
+- `analytics/brief_writer.py` can have Claude Haiku 5.5 word the chosen facts. The code checks the text against the facts it cites: numbers,
+  signs, dates, weekdays, places and directions, and no cause, superlative, relative day or number in words. A refused text is sent back once,
+  then the template is shown. Called once per refresh, never by a visitor. Without a key (`backend/.env.refresh`) there is no call.
+- Not decided yet: Haiku, Sonnet or the template. `scripts/replay_brief.py` compares them on past days and needs the key.
+- No wind or generation facts: `market_data` holds no German wind or solar after 27 December 17:45 UTC, and the site shows them as 0.
+- Found on the way: on 1 January `/generation` showed installed wind falling to 0.0 GW in 2027, from Corsica alone. The newest year now waits
+  until the zones that reported hold 95% of the capacity of the year before. Two tests that fail on 1 January are fixed with it.
+- The header shows its links in full from 1280 px instead of 1024: with one more, "Tools" slid under the search box.
+
 ## 2026-12-31 - Forecasts issued on the load backup say so
 
 - ENTSO-E left out the German load forecast for 1 January, and the desk's blends were lost. The desk now has a backup (forecast-desk CHANGELOG);

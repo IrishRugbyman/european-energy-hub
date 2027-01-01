@@ -275,6 +275,13 @@ noise first.
   `heat_risk.py` changes the claim: bump `MODEL_VERSION` and write a new PREREG (version 2, `docs/PREREG-hub-calls-heat-v2.md`, is
   the plant list of 2026-12-20). Replay: `scripts/fetch_heat_replay.py` (market-data's venv, about 30 min, cached in
   `data/heat_replay/`, only missing plants and summers are asked for) then `scripts/replay_heat_calls.py` (seconds).
+- `analytics/brief.py` (Phase 92, `/brief`) is the **last pass** of the refresh, after the calls and before the swap. It reads only the new
+  snapshot, writes every fact as a finished sentence and ranks them by `z`, the distance from the usual change. Errors leave `daily_brief`
+  empty and go to `meta.brief_build_error`. `analytics/brief_writer.py` may reword the chosen facts through the Claude API: `problems()`
+  refuses any text that says more than the facts it cites, and the template is the fallback for everything (no key, API down, refused
+  twice). Loosen a check only with a test that shows what it lets through. The key is read from `ANTHROPIC_API_KEY` or `backend/.env.refresh`
+  (gitignored), not from `.env`, which the public API process loads. After a change to the facts, the prompt, the checks or the model:
+  `scripts/replay_brief.py` (20 past days, template, Haiku and Sonnet side by side; `--template` needs no key).
 - EUA everywhere in this app is `load_eua_calibrated_daily` (the CO2.L ETC rescaled to the
   EEX auction level), via `load_spread_inputs(..., eua_calibrated=True)` and `_build_prices`.
   The raw `load_eua_daily` is the ETC and sits 3-5 EUR below the allowance by 2026.

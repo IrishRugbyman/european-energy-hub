@@ -4,6 +4,7 @@ import math
 from datetime import date, timedelta
 
 import duckdb
+import pandas as pd
 import pytest
 
 
@@ -859,6 +860,24 @@ def test_generation_capacity_annual(client):
         assert "n_zones" in row
         assert row["wind_gw"] > 0
         assert row["solar_gw"] > 0
+
+
+def test_generation_capacity_annual_hides_a_year_only_small_zones_have_reached(client, monkeypatch):
+    from app import main
+
+    def capacity(zones_2027):
+        rows = [(z, 2026, 1000.0 * g, 2000.0 * g) for z, g in (("DE-LU", 68), ("FR-COR", 1))]
+        rows += [(z, 2027, 70000.0, 80000.0) for z in zones_2027]
+        return pd.DataFrame(rows, columns=["zone", "yr", "wind_mw", "solar_mw"])
+
+    def years(zones_2027):
+        monkeypatch.setattr(main.db, "query", lambda *a, **k: capacity(zones_2027))
+        return client.get("/api/generation/capacity-annual").json()["rows"]
+
+    only_2026 = {"yr": 2026, "wind_gw": 69.0, "solar_gw": 138.0, "n_zones": 2}
+    assert years(["FR-COR"]) == [only_2026]
+    # Germany holds 68/69 = 98.6% of it: the year is shown.
+    assert [r["yr"] for r in years(["DE-LU"])] == [2026, 2027]
 
 
 def test_power_neg_hours_monthly(client):

@@ -39,6 +39,7 @@ MARKET_DATA_VENV = MARKET_DATA_DIR / ".venv" / "bin" / "python"
 # Import analytics modules (script lives in scripts/, analytics one level up in backend/)
 sys.path.insert(0, str(BACKEND_DIR))
 from analytics.battery import build_battery_tables
+from analytics.brief import finish_snapshot as finish_brief
 from analytics.congestion import build_congestion_tables
 from analytics.divergence import build_divergence_tables
 from analytics.flows import build_flows_tables
@@ -483,6 +484,15 @@ def rebuild() -> None:
         logger.warning(f"imbalance calls tables empty after failure: {imbalance_calls_error}")
     if heat_calls_error:
         logger.warning(f"heat calls tables empty after failure: {heat_calls_error}")
+
+    # Last pass (Phase 92): the daily brief, from the tables above and the calls just issued. The
+    # one step that calls the Claude API, once, and only if the key is in place; any failure there
+    # gives the template text, any other an empty table and meta.brief_build_error.
+    try:
+        finish_brief(ENERGY_DB_TMP)
+    except Exception:
+        ENERGY_DB_TMP.unlink(missing_ok=True)
+        raise
 
     # Atomic swap: replace the live DB with the freshly built temp file.
     # On Linux this is a single rename(2) syscall - fully atomic.

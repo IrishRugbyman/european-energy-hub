@@ -6,7 +6,7 @@ Standalone live web app at **energy.lbzgiu.xyz**. The full page list is `NAV_ITE
 modes: Price/Range/Neg-hrs/2yr-rank + Renewable%/Dominant-fuel; interconnections toggle; unified zone
 panel in tabs: the day by hour against another day or zone, history, generation; time bar over the last 8 delivery days;
 the view is in the URL;
-`/map` redirects to it), **/generation** (fuel mix, nuclear heat panel),
+`/map` redirects to it), **/brief** (the daily brief, also on the landing page), **/generation** (fuel mix, nuclear heat panel),
 **/spreads** (CSS/CDS/FSS spark/dark spread analytics), **/prices** (TTF/EUA/coal/HH commodity charts),
 **/imbalance** (German reBAP imbalance prices, Netztransparenz), the US cluster (/us-gas, /us-power,
 /us-plants), and under Tools **/pricing**, **/vol-surface**, **/hedge** (TTF hedging-policy backtest for
@@ -35,7 +35,7 @@ read-only by the API.
 |---|---|
 | `backend/app/main.py` | FastAPI :8004, all endpoints |
 | `backend/scripts/refresh.py` | Rebuilds energy_hub.duckdb from the `market_data` PostgreSQL DB |
-| `backend/analytics/` | gas.py, power.py, spreads.py, flows.py, generation.py, frozen.py (model freeze pass), track_record.py (forecast-desk ledger + backtest tables) |
+| `backend/analytics/` | gas.py, power.py, spreads.py, flows.py, generation.py, frozen.py (model freeze pass), track_record.py (forecast-desk ledger + backtest tables), brief.py + brief_writer.py (daily brief) |
 | `backend/data/energy_hub.duckdb` | Precomputed read-only DB served by API |
 | `frontend/src/routes/` | One file per page; power.tsx is the unified map, map.tsx redirects to it. The page list is `NAV_ITEMS` in `frontend/src/lib/nav.ts` |
 | `frontend/src/components/map/` | EuroMap.tsx (unified choropleth, MapMetric), UnifiedZonePanel.tsx |

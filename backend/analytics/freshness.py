@@ -116,6 +116,7 @@ DATASETS: dict[str, tuple[Source, ...]] = {
     "prices": (_TTF, _TTF_CURVE, _EUA, _COAL, _NBP, _HH),
     "imbalance": (_REBAP,),
     "hedge": (_TTF, _TTF_CURVE),
+    "brief": (_POWER, _FLOWS, _STORAGE, _TTF, _EUA),
     "us-gas": (_US_STORAGE,),
     "us-power": (_US_POWER,),
 }

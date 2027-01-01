@@ -19,6 +19,7 @@ export const NAV_GROUPS: { id: NavGroupId; heading: string; short: string }[] = 
 ]
 
 export const NAV_ITEMS: NavItem[] = [
+  { to: '/brief', label: 'Brief', group: 'EU', desc: 'What moved since yesterday, the unusual moves first', keywords: ['daily', 'today', 'summary', 'moves', 'news', 'digest'] },
   { to: '/gas', label: 'EU Gas', group: 'EU', desc: 'Storage by country, LNG, pipeline flows', keywords: ['agsi', 'storage', 'lng', 'entsog', 'ttf'] },
   { to: '/power', label: 'EU Power', group: 'EU', desc: 'Day-ahead prices and generation map', keywords: ['day-ahead', 'map', 'entso-e', 'bidding zone', 'price'] },
   { to: '/generation', label: 'Generation', group: 'EU', desc: 'Fuel mix, renewables, capacity factors', keywords: ['wind', 'solar', 'nuclear', 'mix', 'renewable'] },

@@ -2120,6 +2120,7 @@ export const api = {
   spreadsFundamentalModel: (zone?: string) => get<FundamentalModelResponse>(`/spreads/fundamental-model${zone ? `?zone=${zone}` : ''}`),
   spreadsSignalSnapshot: () => get<SignalSnapshotResponse>('/spreads/signal-snapshot'),
   marketPulse: () => get<MarketPulseResponse>('/market-pulse'),
+  brief: () => get<BriefResponse>('/brief'),
   spreadsHoldingPeriod: (zone?: string) => get<HoldingPeriodResponse>(`/spreads/holding-period${zone ? `?zone=${zone}` : ''}`),
   spreadsSignalPosture: () => get<SignalPostureResponse>('/spreads/signal-posture'),
   spreadsStorageFactorTest: (zone?: string) => get<StorageFactorTestResponse>(`/spreads/storage-factor-test${zone ? `?zone=${zone}` : ''}`),
@@ -3181,6 +3182,55 @@ export interface HoldingPeriodResponse {
 }
 
 // --- Market pulse ---
+
+export interface BriefMove {
+  id: string
+  group: string
+  /** The finished sentence, written by the backend. */
+  text: string
+  day: string
+  /** Page that shows the series. */
+  to: string
+  z: number | null
+  /** How many of the `n` past changes were closer to the usual change of the series. */
+  beats: number | null
+  n: number | null
+  in_text: boolean
+}
+
+export interface BriefText {
+  headline: string
+  sentences: { text: string; facts: string[] }[]
+  source: 'model' | 'template'
+  model: string | null
+  note: string
+}
+
+export interface BriefReading {
+  zone: string
+  /** Null: no call is open. */
+  direction: 'up' | 'down' | 'none' | null
+  strength: string | null
+  target_date: string | null
+  n_scored: number
+  hit_rate: number | null
+  naive_hit_rate: number | null
+}
+
+export interface BriefResponse {
+  as_of: string | null
+  built_at: string | null
+  /** Null until a refresh has written one, or when its build failed (`error`). */
+  text: BriefText | null
+  moves: BriefMove[]
+  missing: string[]
+  calls: {
+    window_days: number
+    desk: { model: string; n_days: number; crps: number | null; crps_baseline: number | null }
+    readings: BriefReading[]
+  } | null
+  error: string
+}
 
 export interface MarketPulseSpread {
   zone: string

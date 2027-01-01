@@ -63,6 +63,7 @@ from .schemas import (
     BorderFlowHistPoint,
     BorderFlowHistResponse,
     BorderFlowRow,
+    BriefResponse,
     CapacityAnnualResponse,
     CapacityAnnualRow,
     CapacityFactorPoint,
@@ -5424,34 +5425,34 @@ def power_hourly_profile_eu():
 
 @app.get("/api/generation/capacity-annual", response_model=CapacityAnnualResponse)
 def generation_capacity_annual():
-    """EU-27 aggregate installed wind + solar capacity by year (GW)."""
+    """EU-27 aggregate installed wind + solar capacity by year (GW).
+
+    The newest year is left out until the zones that have reported in it hold nearly all of the
+    capacity of the year before: on 1 January a few islands alone would read as a collapse.
+    """
     df = db.query("""
-        WITH zone_annual AS (
-            SELECT zone,
-                   YEAR(gen_date) AS yr,
-                   FIRST(wind_installed_mw  ORDER BY gen_date) AS wind_mw,
-                   FIRST(solar_installed_mw ORDER BY gen_date) AS solar_mw
-            FROM capacity_factors_daily
-            GROUP BY zone, YEAR(gen_date)
-        )
-        SELECT yr,
-               ROUND(SUM(wind_mw)  / 1000.0, 1) AS wind_gw,
-               ROUND(SUM(solar_mw) / 1000.0, 1) AS solar_gw,
-               COUNT(DISTINCT zone)              AS n_zones
-        FROM zone_annual
-        GROUP BY yr
-        ORDER BY yr
+        SELECT zone,
+               YEAR(gen_date) AS yr,
+               FIRST(wind_installed_mw  ORDER BY gen_date) AS wind_mw,
+               FIRST(solar_installed_mw ORDER BY gen_date) AS solar_mw
+        FROM capacity_factors_daily
+        GROUP BY zone, YEAR(gen_date)
     """)
     if df is None or df.empty:
         return CapacityAnnualResponse(rows=[])
+    newest = df["yr"].max()
+    before = df[df["yr"] == newest - 1].set_index("zone")[["wind_mw", "solar_mw"]].sum(axis=1)
+    reported = before[before.index.isin(df.loc[df["yr"] == newest, "zone"])]
+    if reported.sum() < 0.95 * before.sum():
+        df = df[df["yr"] < newest]
     rows = [
         CapacityAnnualRow(
-            yr=int(r.yr),
-            wind_gw=float(r.wind_gw),
-            solar_gw=float(r.solar_gw),
-            n_zones=int(r.n_zones),
+            yr=int(yr),
+            wind_gw=round(float(d["wind_mw"].sum()) / 1000, 1),
+            solar_gw=round(float(d["solar_mw"].sum()) / 1000, 1),
+            n_zones=len(d),
         )
-        for r in df.itertuples()
+        for yr, d in df.groupby("yr")
     ]
     return CapacityAnnualResponse(rows=rows)
 
@@ -6766,6 +6767,18 @@ def market_pulse():
         rebap_date=str(im.iloc[0]["current_ts"])[:10] if rebap_today_mean is not None else None,
         signal=signal,
         signal_built_at=_sig_meta.get("built_at"),
+    )
+
+
+@app.get("/api/brief", response_model=BriefResponse)
+def brief():
+    """The daily brief written by the last refresh; empty but valid when there is none."""
+    row = db.query("SELECT payload, built_at FROM daily_brief")
+    if row.empty:
+        err = db.query("SELECT value FROM meta WHERE key = 'brief_build_error'")
+        return BriefResponse(error="" if err.empty else str(err.iloc[0]["value"]))
+    return BriefResponse(
+        **json.loads(row.iloc[0]["payload"]), built_at=str(row.iloc[0]["built_at"])
     )
 
 
