@@ -41,7 +41,7 @@ const DASHBOARDS: Dashboard[] = [
     to: '/gas',
     label: 'EU Gas Storage',
     icon: Flame,
-    description: 'Storage levels across 23 EU countries vs. 5-year seasonal ranges.',
+    description: 'Storage levels in 18 EU countries and Ukraine vs. 5-year seasonal ranges.',
     featured: true,
     wide: false,
   },

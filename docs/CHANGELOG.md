@@ -11,6 +11,8 @@
   the EU rule does not bind it: with it the best day of 2026 read 66.7% instead of 75.0%, and 2022 to 2024 read 80 to 86%, a missed target,
   when the EU had reached 95 to 99%. On 31 December the EU fill goes from 48.3% to 54.4%, and from 12.9 to 17.3 points below the 5-year
   average. Everything built on the total follows (pace, analogs, comparison with the US, the brief). Ukraine keeps its own colour and panel.
+- Britain was on the gas map at 91% full, its level of 30 December 2020, the day it left AGSI. `storage_latest` now leaves out a country
+  silent for more than 14 days: it is grey, "no data", and its storage sites too. Its history stays in `storage_history`.
 - Wind and solar forecasts of NL, BE, FR and IT-NORD, and the IT-NORD load forecast, are now fetched by the refresh itself (`INGEST_ARGS`).
   The nightly ingest stops before today's delivery, so their `/spreads` readings were a trading day behind DE-LU's, more around weekends.
   About 80 seconds more per refresh in the second ENTSO-E lane. From the refresh of 2 January, 13:45 UTC, the calls of these zones use the

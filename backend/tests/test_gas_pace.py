@@ -7,7 +7,7 @@ from datetime import date
 import duckdb
 import pandas as pd
 import pytest
-from analytics.gas import _build_eu_aggregate, _build_injection_seasonal
+from analytics.gas import _build_eu_aggregate, _build_injection_seasonal, _build_latest
 from analytics.heat_risk import _alert
 from app import main
 from app.main import (
@@ -133,6 +133,21 @@ def test_eu_total_leaves_ukraine_out():
     row = eu.iloc[0]
     assert row["full_pct"] == pytest.approx(85.0)
     assert (row["injection"], row["withdrawal"], row["working_gas_volume"]) == (6.0, 3.0, 400.0)
+
+
+def test_latest_leaves_out_a_country_silent_for_over_two_weeks():
+    # Britain's last reading, 91% in December 2020, was on the map as today's level
+    rows = [
+        ("GB", "2020-12-30", 91.3),
+        ("FR", "2026-12-31", 62.0),
+        ("LV", "2026-12-17", 40.0),  # 14 days behind: late, still current
+        ("SE", "2026-12-16", 80.0),  # 15 days
+    ]
+    df = pd.DataFrame(rows, columns=["country", "gas_day", "full_pct"]).assign(
+        injection=0.0, withdrawal=0.0, working_gas_volume=10.0
+    )
+    seasonal = pd.DataFrame(columns=["country", "doy", "avg5", "min5", "max5"])
+    assert list(_build_latest(df, seasonal)["country"]) == ["FR", "LV"]
 
 
 def test_injection_seasonal_is_net_of_withdrawal():

@@ -268,10 +268,19 @@ def _build_injection_seasonal(df: pd.DataFrame) -> pd.DataFrame:
     return seasonal.dropna(subset=["avg_gwh_d"])
 
 
+# A country silent for longer than this has no current level, and the map shows it as "no data".
+_LATEST_MAX_AGE_DAYS = 14
+
+
 def _build_latest(df: pd.DataFrame, seasonal: pd.DataFrame) -> pd.DataFrame:
-    """One row per country/EU with current fill + deltas."""
+    """One row per country/EU with current fill + deltas.
+
+    A country whose last reading is more than ``_LATEST_MAX_AGE_DAYS`` behind the newest one is left
+    out. Britain left AGSI at the end of 2020, and its 91% of that December was shown as today's.
+    """
     df = df.copy()
     df["gas_day"] = pd.to_datetime(df["gas_day"])
+    oldest = df["gas_day"].max() - pd.Timedelta(days=_LATEST_MAX_AGE_DAYS)
 
     rows = []
     for country, grp in df.groupby("country"):
@@ -280,6 +289,8 @@ def _build_latest(df: pd.DataFrame, seasonal: pd.DataFrame) -> pd.DataFrame:
             continue
         latest_row = grp.iloc[-1]
         latest_day = latest_row["gas_day"]
+        if latest_day < oldest:
+            continue
         latest_full = latest_row["full_pct"]
 
         # 7-day change
