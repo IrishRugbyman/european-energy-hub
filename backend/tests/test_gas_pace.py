@@ -7,7 +7,7 @@ from datetime import date
 import duckdb
 import pandas as pd
 import pytest
-from analytics.gas import _build_injection_seasonal
+from analytics.gas import _build_eu_aggregate, _build_injection_seasonal
 from analytics.heat_risk import _alert
 from app import main
 from app.main import (
@@ -114,20 +114,25 @@ def test_window_best_ignores_days_outside_the_window(monkeypatch):
     assert best["DK"] == WindowBest(91.0, date(2026, 12, 1))
 
 
-def test_window_best_counts_member_states_alone_as_the_eu(monkeypatch):
-    # Members: (90 * 300 + 70 * 100) / 400 = 85. Ukraine's half-empty stores are not under the rule,
-    # nor is the stored EU row, which counts them
-    _store(
-        monkeypatch,
-        [
-            ("DE", "2026-10-27", 90.0, 300.0),
-            ("FR", "2026-10-27", 70.0, 100.0),
-            ("UA", "2026-10-27", 30.0, 400.0),
-            ("GB", "2026-10-27", 10.0, 50.0),
-            ("EU", "2026-10-27", 57.0, 850.0),
-        ],
+def test_eu_total_leaves_ukraine_out():
+    # (90 * 300 + 70 * 100) / 400 = 85; Ukraine's 400 TWh at 30% would make it 57.5
+    day = date(2026, 10, 27)
+    eu = _build_eu_aggregate(
+        pd.DataFrame(
+            {
+                "country": ["DE", "FR", "UA"],
+                "gas_day": [day] * 3,
+                "full_pct": [90.0, 70.0, 30.0],
+                "injection": [5.0, 1.0, 40.0],
+                "withdrawal": [2.0, 1.0, 0.0],
+                "working_gas_volume": [300.0, 100.0, 400.0],
+            }
+        )
     )
-    assert _window_best(WINDOW)["EU"] == WindowBest(85.0, date(2026, 10, 27))
+    assert len(eu) == 1
+    row = eu.iloc[0]
+    assert row["full_pct"] == pytest.approx(85.0)
+    assert (row["injection"], row["withdrawal"], row["working_gas_volume"]) == (6.0, 3.0, 400.0)
 
 
 def test_injection_seasonal_is_net_of_withdrawal():

@@ -7,8 +7,10 @@
   indicative and set per country. The page says so, the steps are gone (`next_interim_*` left the API), and it shows how the last window went.
   A store that reached 90% and then drew down in October is no longer "Behind". The pace still aims at 1 November, now named as what it is:
   the usual peak (between 9 October and 13 November every year from 2016 to 2026).
-- That result counts member states only: 75.0% at most in 2026. The stored "EU" series also counts Ukraine since 2022 (decision of 2026-06-24)
-  and would read 66.7%, and "not met" for 2022 to 2024, when members reached 95 to 99%. The other EU figures are unchanged, and the page says it.
+- Ukraine is out of the "EU" storage total (reverses the decision of 2026-06-24). Its stores are the largest of all and mostly empty, and
+  the EU rule does not bind it: with it the best day of 2026 read 66.7% instead of 75.0%, and 2022 to 2024 read 80 to 86%, a missed target,
+  when the EU had reached 95 to 99%. On 31 December the EU fill goes from 48.3% to 54.4%, and from 12.9 to 17.3 points below the 5-year
+  average. Everything built on the total follows (pace, analogs, comparison with the US, the brief). Ukraine keeps its own colour and panel.
 - Wind and solar forecasts of NL, BE, FR and IT-NORD, and the IT-NORD load forecast, are now fetched by the refresh itself (`INGEST_ARGS`).
   The nightly ingest stops before today's delivery, so their `/spreads` readings were a trading day behind DE-LU's, more around weekends.
   About 80 seconds more per refresh in the second ENTSO-E lane. From the refresh of 2 January, 13:45 UTC, the calls of these zones use the

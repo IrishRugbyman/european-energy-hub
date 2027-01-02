@@ -119,8 +119,7 @@ class GasPaceStats(BaseModel):
     seasonal_inj_avg_gwh_d: float | None = None
     seasonal_inj_p25_gwh_d: float | None = None
     seasonal_inj_p75_gwh_d: float | None = None
-    # The latest legal window (1 Oct to 1 Dec) and the fullest day reached in it. For EU: member
-    # states only, unlike current_pct, which also counts Ukraine
+    # The latest legal window (1 Oct to 1 Dec) and the fullest day reached in it
     window_start: str
     window_end: str
     window_best_pct: float | None = None

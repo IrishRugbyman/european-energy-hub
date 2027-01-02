@@ -388,7 +388,7 @@ function PaceWidget({ eu }: { eu: GasPaceStats }) {
             <span>5-year average, this date</span>
             <span>{fmtTwhPerDay(seasAvg)} TWh/d</span>
           </div>
-          {lastWindow && <div title={STORAGE_RULE}>90% target {lastWindow}. Member states only: the EU fill above also counts Ukraine.</div>}
+          {lastWindow && <div title={STORAGE_RULE}>90% target {lastWindow}.</div>}
           <div>Pace to 90% for {eu.target_date.slice(0, 4)}: shown from April.</div>
         </div>
       )}

@@ -145,8 +145,6 @@ def build_storage_tables() -> dict[str, pd.DataFrame]:
 
     raw["gas_day"] = pd.to_datetime(raw["gas_day"]).dt.date
 
-    # EU+connected aggregate (working-gas-volume weighted fill).
-    # Includes GB (connected via IUK/BBL) and UA; excludes no country.
     eu = _build_eu_aggregate(raw)
     combined = pd.concat([raw, eu], ignore_index=True)
 
@@ -166,9 +164,18 @@ def build_storage_tables() -> dict[str, pd.DataFrame]:
     }
 
 
+# Shown on the page as a country of its own, never part of the "EU" total: its stores are the largest
+# of all and mostly empty, and the EU filling rule does not bind it.
+_NOT_IN_EU_TOTAL = ("UA",)
+
+
 def _build_eu_aggregate(df: pd.DataFrame) -> pd.DataFrame:
-    """Working-gas-volume-weighted EU aggregate."""
-    df2 = df.dropna(subset=["working_gas_volume", "full_pct"]).copy()
+    """Working-gas-volume-weighted EU aggregate, without ``_NOT_IN_EU_TOTAL``.
+
+    Britain is in it while it has data (2019 and 2020), which moves the fill by 0.1 point at most.
+    """
+    df2 = df.dropna(subset=["working_gas_volume", "full_pct"])
+    df2 = df2[~df2["country"].isin(_NOT_IN_EU_TOTAL)]
     df2 = df2[df2["working_gas_volume"] > 0]
 
     grp = df2.groupby("gas_day")

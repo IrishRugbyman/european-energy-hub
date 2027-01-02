@@ -825,25 +825,11 @@ def _fill_window(day: date) -> tuple[date, date]:
 
 
 def _window_best(window: tuple[date, date]) -> dict[str, WindowBest]:
-    """Each country's fullest day inside ``window``, and the member states' together as ``EU``.
-
-    The rule binds member states only, and the stored EU series also counts Ukraine (and Britain
-    until 2020): with it, 2022 to 2024 read 80 to 86% when the member states had reached 95 to 99%.
-    """
+    """The fullest day inside ``window``, per country and for the EU."""
     df = db.query(
         """
-        WITH days AS (
-            SELECT country, gas_day, full_pct FROM storage_history WHERE country <> 'EU'
-            UNION ALL
-            SELECT 'EU', gas_day,
-                   SUM(full_pct * working_gas_volume) / SUM(working_gas_volume)
-            FROM storage_history
-            WHERE country NOT IN ('EU', 'UA', 'GB') AND full_pct IS NOT NULL
-              AND working_gas_volume > 0
-            GROUP BY gas_day
-        )
         SELECT country, MAX(full_pct) AS pct, ARG_MAX(gas_day, full_pct)::VARCHAR AS day
-        FROM days
+        FROM storage_history
         WHERE gas_day BETWEEN ? AND ? AND full_pct IS NOT NULL
         GROUP BY country
         """,
