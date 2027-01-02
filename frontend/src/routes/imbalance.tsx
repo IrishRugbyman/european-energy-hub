@@ -20,8 +20,11 @@ import {
   YAxis,
 } from 'recharts'
 import { api, type ImbalanceDailyPoint, type ImbalanceRecentPoint, type ImbalanceHourlyPoint, type BatteryHourlyPoint, type ImbalanceMonthlyRow, type RebapSignalResponse, type RebapEquityPoint, type RebapZscoreCorrelationResponse, type RebapZscoreDoseBucket, type RebapZscoreScatterPoint } from '@/lib/api'
+import { EstimateCard } from '@/components/imbalance/EstimateCard'
 import { StaleBanner } from '@/components/StaleBanner'
+import { clockLabel, deliveryTime, parseUtc } from '@/lib/deliveryTime'
 import { shortDay } from '@/lib/freshness'
+import { withEstimatedDays } from '@/lib/imbalanceEstimate'
 import { FrozenStamp } from '@/components/FrozenStamp'
 
 export const Route = createFileRoute('/imbalance')({
@@ -47,6 +50,14 @@ function ImbalanceDashboard() {
     queryKey: ['imbalance'],
     queryFn: api.imbalance,
     staleTime: 15 * 60 * 1000,
+  })
+
+  // The one query here that polls: a new quarter-hour is estimated every 15 minutes.
+  const estimate = useQuery({
+    queryKey: ['imbalance-estimate'],
+    queryFn: api.imbalanceEstimate,
+    staleTime: 5 * 60 * 1000,
+    refetchInterval: 5 * 60 * 1000,
   })
 
   const { data: dispatchData } = useQuery({
@@ -87,7 +98,7 @@ function ImbalanceDashboard() {
   const daily = data?.daily ?? []
 
   const recentChart = buildRecentChart(recent)
-  const dailyChart = buildDailyChart(daily, window)
+  const dailyChart = withEstimatedDays(buildDailyChart(daily, window), estimate.data?.daily ?? [])
 
   // Quality-assured reBAP structurally lags ~2 weeks at the source (Netztransparenz) - this is
   // a publication characteristic, not a refresh-pipeline problem, so it gets its own neutral
@@ -109,6 +120,13 @@ function ImbalanceDashboard() {
           </p>
         </div>
 
+        <EstimateCard
+          data={estimate.data}
+          now={Math.max(estimate.dataUpdatedAt, estimate.errorUpdatedAt)}
+          loading={estimate.isLoading}
+          failed={estimate.isError}
+        />
+
         {/* Now cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <NowCard
@@ -123,9 +141,9 @@ function ImbalanceDashboard() {
 
         {latestDateStr && (
           <div className="text-xs text-muted-foreground bg-muted/20 border border-border/60 rounded px-3 py-2">
-            Data through {latestDateStr}{lagDays != null ? ` (${lagDays}d behind real time)` : ''}.
-            Quality-assured reBAP is published by Netztransparenz with a structural ~2-week lag -
-            this page reports settled prices, not a live feed.
+            Settled prices through {latestDateStr}{lagDays != null ? ` (${lagDays}d behind real time)` : ''}.
+            Netztransparenz publishes them weeks after delivery. Everything below is settled prices, except
+            the amber line of the daily chart.
           </div>
         )}
 
@@ -140,7 +158,7 @@ function ImbalanceDashboard() {
         {/* Recent 15-min chart */}
         <div className="bg-card border border-border rounded-lg p-4">
           <p className="text-xs text-muted-foreground mb-3">
-            Recent prices - 15-min resolution (last 10 days)
+            Settled prices, 15-minute resolution (last 10 settled days)
           </p>
           {isLoading ? (
             <Placeholder />
@@ -238,7 +256,7 @@ function ImbalanceDashboard() {
                   contentStyle={{ background: '#0f1117', border: '1px solid #1e293b', fontSize: 10 }}
                   formatter={(v, name) => {
                     const n = typeof v === 'number' ? v : null
-                    const label = name === 'mean' ? 'Mean' : name === 'min' ? 'Min' : 'Max'
+                    const label = name === 'est' ? 'Mean, estimated' : name === 'mean' ? 'Mean' : name === 'min' ? 'Min' : 'Max'
                     return n != null ? [`${n.toFixed(1)} €/MWh`, label] : ['--', label]
                   }}
                 />
@@ -268,6 +286,15 @@ function ImbalanceDashboard() {
                   dot={false}
                   name="mean"
                 />
+                <Line
+                  type="monotone"
+                  dataKey="est"
+                  stroke="#f59e0b"
+                  strokeWidth={1.5}
+                  strokeDasharray="4 2"
+                  dot={false}
+                  name="est"
+                />
               </ComposedChart>
             </ResponsiveContainer>
           ) : (
@@ -275,11 +302,16 @@ function ImbalanceDashboard() {
           )}
           <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
             <span className="flex items-center gap-1">
-              <span className="w-4 border-t-2 border-cyan-400 inline-block" /> daily mean
+              <span className="w-4 border-t-2 inline-block" style={{ borderColor: '#06b6d4' }} /> daily mean
             </span>
             <span className="flex items-center gap-1">
               <span className="w-3 h-2 bg-cyan-400/15 inline-block rounded-sm" /> daily min/max range
             </span>
+            {(estimate.data?.daily.length ?? 0) > 0 && (
+              <span className="flex items-center gap-1">
+                <span className="w-4 border-t-2 border-dashed inline-block" style={{ borderColor: '#f59e0b' }} /> daily mean, estimated
+              </span>
+            )}
           </div>
         </div>
 
@@ -990,8 +1022,8 @@ function Placeholder({ text = 'Loading...' }: { text?: string }) {
 
 function buildRecentChart(recent: ImbalanceRecentPoint[]) {
   return recent.map((p) => {
-    const d = new Date(p.ts)
-    const label = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    const ms = parseUtc(p.ts)
+    const label = `${deliveryTime(ms).day.slice(5)} ${clockLabel(ms)}`
     return { label, rebap: p.rebap_eur_mwh }
   })
 }

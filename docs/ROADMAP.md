@@ -445,7 +445,6 @@ lanes, then `analytics/`, endpoint, panel. Terms are read before anything is dis
 
 | Phase | Goal | Where | New source | Sessions |
 |---|---|---|---|---|
-| 94 | An imbalance price half an hour old instead of two weeks | `/imbalance` | Netztransparenz, login in hand | 1-2 |
 | 95 | No hole in German and Danish generation | `/generation`, `/power` | Energinet, Energy-Charts | 1 each |
 | 96 | New plant outages in the daily brief | `/brief` | none, already recorded | 1 |
 | 97 | Gas outages | `/gas`, `/brief` | GIE, ENTSOG | 1-2 |
@@ -453,25 +452,7 @@ lanes, then `analytics/`, endpoint, panel. Terms are read before anything is dis
 | 99 | Which fuel set the price, and what wind and solar earn | `/power` | none | 2 |
 | 100 | German gas demand | `/gas` | Trading Hub Europe | 1-2 |
 
-### Phase 94 - A near-live German imbalance price
-
-*Goal: `/imbalance` shows today's estimated price, marked as an estimate, next to the settled one that is about two weeks behind.*
-
-The four grid operators publish an estimate of the reBAP ("AEP-Schaetzer") within about 30 minutes. Checked: same API and login as `rebap-de`,
-history from 13 March 2023, and over November 2026 a median gap to the settled price of 1.24 EUR/MWh (mean 3.42, 95th percentile 10.4),
-same sign 99.9% of the time. It also bears on Phase 91: part of the signal's 65.6% uses inputs not published in time.
-
-- [ ] Doubt: read the reuse terms on netztransparenz.de. Not read yet.
-- [ ] Fetcher on `GET {_BASE}/NrvSaldo/AepSchaetzer/Betrieblich/{start}/{end}` (`fetchers/netztransparenz.py` has the token and the CSV
-      parser). A quarter-hour can be listed before it has a value: store no empty row. Backfill from 2023-03-13.
-- [ ] Record when each value is first seen, like `nrv_live.py`: one request every 15 minutes. Without it no later test can say what was known when.
-- [ ] Gap to the settled price per year and on the most expensive 1% of quarter-hours: a good median can hide the days that matter.
-- [ ] Decide how fresh the page needs to be. Twice a day comes free with the refresh; fresher needs a small file of its own beside the
-      snapshot, since the API never reads PostgreSQL.
-- [ ] Panel: today's estimate, the settled history, and the gap between them, never joined into one line.
-- [ ] Correct `quant/docs/ideas.md` ("A live-capable imbalance signal"), which says no operational price exists.
-
-**Done when:** the page shows a price less than a day old, labelled as an estimate with its time, and the stored gap is on the page.
+### Phase 94 - A near-live German imbalance price [COMPLETE 2027-01-02]
 
 ### Phase 95 - Backups for the holes in generation
 

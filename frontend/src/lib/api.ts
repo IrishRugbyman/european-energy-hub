@@ -603,6 +603,39 @@ export interface ImbalanceResponse {
   daily: ImbalanceDailyPoint[]
 }
 
+export interface ImbalanceEstimatePoint {
+  ts: string
+  est_eur_mwh: number
+  /** 0 = every input was there. */
+  status: number
+}
+
+export interface ImbalanceEstimateDay {
+  price_date: string
+  mean_eur: number
+  n: number
+}
+
+export interface ImbalanceEstimateGap {
+  /** 'all' quarter-hours, or the 'dear' 1% by settled price. */
+  scope: string
+  year: number
+  n: number
+  median_gap: number
+  mean_gap: number
+  p95_gap: number
+  max_gap: number
+  mean_settled: number
+}
+
+export interface ImbalanceEstimateResponse {
+  polled_at: string | null
+  rows: ImbalanceEstimatePoint[]
+  daily: ImbalanceEstimateDay[]
+  gap: ImbalanceEstimateGap[]
+  build_error: string | null
+}
+
 export interface SpreadsDailyPoint {
   price_date: string
   power_de: number | null
@@ -2115,6 +2148,7 @@ export const api = {
   genCapacity: (zone: string) => get<GenCapacityResponse>(`/generation/zone/${zone}/capacity`),
   island: (zone: string) => get<IslandResponse>(`/island/${zone}`),
   imbalance: () => get<ImbalanceResponse>('/imbalance'),
+  imbalanceEstimate: () => get<ImbalanceEstimateResponse>('/imbalance/estimate'),
   imbalanceProfile: () => get<ImbalanceProfileResponse>('/imbalance/profile'),
   imbalanceDispatch: () => get<BatteryResponse>('/imbalance/dispatch'),
   powerCorrelations: () => get<PowerCorrelationResponse>('/power/correlations'),

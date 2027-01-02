@@ -700,6 +700,37 @@ class ImbalanceResponse(BaseModel):
     daily: list[ImbalanceDailyPoint]
 
 
+class ImbalanceEstimatePoint(BaseModel):
+    ts: str
+    est_eur_mwh: float
+    status: int
+
+
+class ImbalanceEstimateDay(BaseModel):
+    price_date: str
+    mean_eur: float
+    n: int
+
+
+class ImbalanceEstimateGap(BaseModel):
+    scope: str
+    year: int
+    n: int
+    median_gap: float
+    mean_gap: float
+    p95_gap: float
+    max_gap: float
+    mean_settled: float
+
+
+class ImbalanceEstimateResponse(BaseModel):
+    polled_at: str | None
+    rows: list[ImbalanceEstimatePoint]
+    daily: list[ImbalanceEstimateDay]
+    gap: list[ImbalanceEstimateGap]
+    build_error: str | None
+
+
 class EuAnnualFuelRow(BaseModel):
     year: int
     solar_mw: float | None

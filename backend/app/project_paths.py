@@ -20,3 +20,9 @@ QUANT_ROOT = Path(os.environ.get("QUANT_ROOT", str(Path(__file__).resolve().pare
 def quant_project_dir(category: str, slug: str) -> Path:
     """Directory of a sibling quant project, e.g. ``("pricing", "crack-options")``."""
     return QUANT_ROOT / category / slug
+
+
+def imbalance_estimate_path() -> Path:
+    """File the market-data recorder rewrites every 15 minutes, overridable with IMBALANCE_ESTIMATE_FILE."""
+    default = QUANT_ROOT / "market-data" / "data" / "live" / "imbalance_estimate_de.json"
+    return Path(os.environ.get("IMBALANCE_ESTIMATE_FILE", str(default)))

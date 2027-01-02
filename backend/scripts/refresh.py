@@ -57,6 +57,8 @@ from analytics.hydro import build_hydro_tables
 from analytics.hydro_balance import build_hydro_price_balance
 from analytics.imbalance import build_imbalance_tables
 from analytics.imbalance_calls import finish_snapshot as finish_imbalance_calls
+from analytics.imbalance_estimate import TABLE_SCHEMAS as IMBALANCE_ESTIMATE_SCHEMAS
+from analytics.imbalance_estimate import build_imbalance_estimate_tables
 from analytics.island import build_island_tables
 from analytics.lng import build_lng_tables
 from analytics.power import build_power_correlations, build_power_tables
@@ -335,6 +337,13 @@ def rebuild() -> None:
         reserve_record_error = repr(exc)
         logger.warning(f"reserve battery record failed, tables left empty: {exc!r}")
         reserve_record_tables = {}
+    imbalance_estimate_error = ""
+    try:
+        imbalance_estimate_tables = build_imbalance_estimate_tables()
+    except Exception as exc:
+        imbalance_estimate_error = repr(exc)
+        logger.warning(f"imbalance estimate failed, tables left empty: {exc!r}")
+        imbalance_estimate_tables = {}
     yardstick_error = ""
     try:
         yardstick_tables = build_yardstick_tables()
@@ -410,6 +419,7 @@ def rebuild() -> None:
         _write_track_record(conn, battery_record_tables, BATTERY_RECORD_SCHEMAS)
         _write_track_record(conn, reserve_record_tables, RESERVE_RECORD_SCHEMAS)
         _write_track_record(conn, yardstick_tables, YARDSTICK_SCHEMAS)
+        _write_track_record(conn, imbalance_estimate_tables, IMBALANCE_ESTIMATE_SCHEMAS)
         _write_flows(conn, flows_tables)
         _write_generation(conn, generation_tables)
         _write_island(conn, island_tables)
@@ -477,6 +487,10 @@ def rebuild() -> None:
         conn.execute(
             "INSERT OR REPLACE INTO meta VALUES (?, ?)",
             ["track_record_yardstick_build_error", yardstick_error],
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+            ["imbalance_estimate_build_error", imbalance_estimate_error],
         )
         conn.execute("COMMIT")
     except Exception:

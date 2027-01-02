@@ -414,6 +414,35 @@ def test_power_divergence_history(client):
     assert "diff_eur_mwh" in pt
 
 
+def test_imbalance_estimate_serves_the_recorders_file_and_the_snapshot(
+    client, tmp_path, monkeypatch
+):
+    f = tmp_path / "latest.json"
+    f.write_text(
+        '{"polled_at": "2026-07-02T12:04:15Z", "rows": [["2026-07-02T11:15:00Z", 204.73, 16]]}'
+    )
+    monkeypatch.setenv("IMBALANCE_ESTIMATE_FILE", str(f))
+    d = client.get("/api/imbalance/estimate").json()
+    assert d["polled_at"] == "2026-07-02T12:04:15Z"
+    assert d["rows"] == [{"ts": "2026-07-02T11:15:00Z", "est_eur_mwh": 204.73, "status": 16}]
+    assert d["daily"] == [{"price_date": "2026-07-01", "mean_eur": 88.5, "n": 96}]
+    assert [(g["scope"], g["year"]) for g in d["gap"]] == [
+        ("all", 2026),
+        ("all", 2025),
+        ("dear", 2026),
+    ]
+    assert d["build_error"] is None
+
+
+def test_imbalance_estimate_without_the_file_still_serves_the_snapshot(
+    client, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("IMBALANCE_ESTIMATE_FILE", str(tmp_path / "absent.json"))
+    d = client.get("/api/imbalance/estimate").json()
+    assert (d["polled_at"], d["rows"]) == (None, [])
+    assert len(d["gap"]) == 3
+
+
 def test_imbalance_dispatch(client):
     r = client.get("/api/imbalance/dispatch")
     assert r.status_code == 200

@@ -81,6 +81,9 @@ FastAPI + DuckDB + uv venv. Nginx + certbot TLS. Cloudflare proxy.
   the DE/LU day-ahead price mislabelled as reBAP and has been purged. See the post-mortem in
   `market-data/fetchers/smard_imbalance.py`. Quality-assured reBAP lags ~2 weeks, so /imbalance
   backtests but cannot drive a live *price* signal; the page states the lag explicitly (Phase 87).
+  The TSOs' own estimate of it, ~20 min after each quarter-hour, opens the page (Phase 94): `/api/imbalance/estimate` reads the file the
+  market-data recorder rewrites every 15 min (`data/live/imbalance_estimate_de.json`) and, from the snapshot, `imbalance_estimate_gap` and
+  `imbalance_estimate_daily` (`analytics/imbalance_estimate.py`). Never join estimated and settled prices into one series.
   The same API's NRV-Saldo (fetcher `nrv-saldo-de`, near-real-time operational variant) feeds the
   `nrv_dev_lag1` feature in `build_rebap_signal`'s reBAP trend-deviation signal (Phase 86).
 - EDF SEI (opendata.edf.fr) - Corsica (FR-COR) generation mix + subsea cable imports. See below.

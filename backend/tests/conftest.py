@@ -792,6 +792,19 @@ def _seed_db(path: str) -> None:
     latest_ts = (dt(today.year, today.month, today.day) - timedelta(minutes=15)).strftime(
         "%Y-%m-%d %H:%M:%S"
     )
+    from analytics.imbalance_estimate import TABLE_SCHEMAS as IMBALANCE_ESTIMATE_SCHEMAS
+
+    for name, cols in IMBALANCE_ESTIMATE_SCHEMAS.items():
+        conn.execute(f"CREATE TABLE {name} ({cols})")
+    conn.executemany(
+        "INSERT INTO imbalance_estimate_gap VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            ("all", 2025, 35000, 0.56, 3.65, 14.06, 1267.1, 94.0),
+            ("all", 2026, 17000, 0.69, 3.47, 7.95, 3199.5, 110.0),
+            ("dear", 2026, 170, 9.25, 28.9, 121.9, 741.0, 853.4),
+        ],
+    )
+    conn.execute("INSERT INTO imbalance_estimate_daily VALUES ('2026-07-01', 88.5, 96)")
     conn.execute("""
         CREATE TABLE imbalance_latest (
             current_ts TIMESTAMP, rebap_eur_mwh REAL,

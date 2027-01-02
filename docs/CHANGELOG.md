@@ -1,5 +1,23 @@
 # Energy Hub Changelog
 
+## 2027-01-02 - The German imbalance price, half an hour old (Phase 94)
+
+- `/imbalance` opens with "Price now, estimated": the four TSOs' own estimate of the reBAP, out about 20 minutes after each quarter-hour, with
+  its time and age, the day so far and a chart of yesterday and today. The settled price is 33 days behind at the moment (the source still
+  marks all of December "N.A.").
+- The days without a settled price are a dashed amber line on the daily chart, in a column of their own: the two are never one line.
+- The gap to the settled price is on the page, per year and on the dearest 1% of quarter-hours. In 2026 half the estimates were within
+  0.7 EUR/MWh, 3.5 on average, 28.9 on the dearest 1%; the worst was off by 3,200. Table and method: market-data `docs/CHANGELOG.md`.
+- Freshness: the refresh runs twice a day, too slow for this. The market-data recorder rewrites a small file every 15 minutes and
+  `/api/imbalance/estimate` reads it (`IMBALANCE_ESTIMATE_FILE` overrides the path); the API still never reads PostgreSQL. The page asks again
+  every 5 minutes, says so when the newest estimate is over two hours old, and shows the settled prices whatever happens to the estimate.
+- Tables `imbalance_estimate_gap` and `imbalance_estimate_daily`, `analytics/imbalance_estimate.py`; 2 seconds of the refresh.
+- The 10-day chart of settled prices read its UTC times in the visitor's own time zone; it is on German time now.
+- Open: the source states no licence, and its legal notice asks for written consent before the site's contents are reproduced. This holds
+  for the settled reBAP and the NRV-Saldo already shown here too.
+- To watch: 7 December 2026 is estimated at 1,499 EUR/MWh on average, 14 quarter-hours above 3,000, in a real shortage (the grid 1.5 GW short
+  on the operational balance). Not confirmed until that day is settled.
+
 ## 2027-01-02 - The desk's price forecasts against outside models
 
 - `/track-record` has a card "Against outside models": the desk's live German price forecasts next to those of some 40 public models that

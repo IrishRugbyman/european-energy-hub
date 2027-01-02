@@ -16,6 +16,7 @@ from datetime import UTC, date, datetime
 from typing import Any, NamedTuple
 
 import pandas as pd
+from analytics import imbalance_estimate as imb_est
 from analytics import track_record_battery as tb
 from analytics import track_record_reserve as trs
 from analytics import track_record_yardstick as yst
@@ -46,6 +47,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from . import db
 from .pricing import router as pricing_router
+from .project_paths import imbalance_estimate_path
 from .ratelimit import RateLimitMiddleware
 from .schemas import (
     AnalogTrajectoryPoint,
@@ -181,6 +183,10 @@ from .schemas import (
     ImbalanceCallsResponse,
     ImbalanceCallSummary,
     ImbalanceDailyPoint,
+    ImbalanceEstimateDay,
+    ImbalanceEstimateGap,
+    ImbalanceEstimatePoint,
+    ImbalanceEstimateResponse,
     ImbalanceHourlyPoint,
     ImbalanceLatest,
     ImbalanceMonthlyResponse,
@@ -5227,6 +5233,30 @@ def imbalance():
     ]
 
     return ImbalanceResponse(as_of=as_of, latest=latest, recent=recent, daily=daily)
+
+
+@app.get("/api/imbalance/estimate", response_model=ImbalanceEstimateResponse)
+def imbalance_estimate():
+    """The TSOs' estimate of the reBAP: yesterday's and today's quarter-hours, the days not settled yet, the gap by year.
+
+    ``rows`` come from the recorder's file, minutes old, the rest from the snapshot. ``polled_at``
+    is None when the file is missing or unreadable.
+    """
+    latest = imb_est.read_latest(imbalance_estimate_path()) or {"polled_at": None, "rows": []}
+    daily = db.query(
+        "SELECT price_date::VARCHAR AS price_date, mean_eur, n FROM imbalance_estimate_daily ORDER BY price_date"
+    )
+    gap = db.query("SELECT * FROM imbalance_estimate_gap ORDER BY scope, year DESC")
+    return ImbalanceEstimateResponse(
+        polled_at=latest["polled_at"],
+        rows=[
+            ImbalanceEstimatePoint(ts=ts, est_eur_mwh=eur, status=status)
+            for ts, eur, status in latest["rows"]
+        ],
+        daily=[ImbalanceEstimateDay(**r) for r in daily.to_dict("records")],
+        gap=[ImbalanceEstimateGap(**r) for r in gap.to_dict("records")],
+        build_error=_meta_val("imbalance_estimate_build_error") or None,
+    )
 
 
 @app.get("/api/imbalance/profile", response_model=ImbalanceProfileResponse)
