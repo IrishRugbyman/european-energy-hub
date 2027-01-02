@@ -314,11 +314,10 @@ fabricate a series to "complete" a factor.
 ### Phase 87 - Surface the reBAP publication lag, and ingest NRV-Saldo [COMPLETE 2026-08-19]
 
 ### Phase 56 - US ISO day-ahead LMP choropleth on /us-power (future)
-- ERCOT, PJM, CAISO, MISO, NYISO, ISO-NE publish free DA LMP data via their public APIs.
-- Needs: new fetcher(s) per ISO, US bidding-zone GeoJSON, /us-power page choropleth mode.
-- Mirrors the EU /map Price/Range/Rank pattern for the US market.
-- Data gap: nothing in market_data yet. First task is to identify the best free API per ISO
-  (EIA open data covers some ISOs via EIA-930 hourly; others need direct ISO API access).
+- Mirrors the EU map's Price/Range/Rank pattern for the US market. Needs a US zone GeoJSON and a choropleth mode on `/us-power`.
+- [ ] Start with New York: `us_power_lmp` already holds its zonal day-ahead prices, updated daily, and no page shows them.
+- [ ] Then MISO and ISO-NE. ERCOT, CAISO and SPP refused or failed to connect from this server (2027-01-02); PJM forbids
+      republishing by non-members. Read each operator's terms before display.
 
 ### Phase 57 - Spreads arc: cross-factor interaction term nuclear * wind [COMPLETE 2026-06-28]
 
@@ -435,6 +434,148 @@ fourth, p2_d1, was dropped (CHANGELOG). What is left is to read the records and 
       no SLA, and ENTSO-E prices/generation carry no onward re-use licence. Useful to
       cross-check our own ingests, and GB numbers before Phase 88 lands.
 
+## Next arc: what the tech watch found (2027-01-02)
+
+Sources and ideas found outside on 2 January 2027, in build order. Each was queried or read that day, so "checked" below means
+checked. Every phase opens with the doubt that could kill it: settle it first, and drop the phase (one line in the CHANGELOG) if it
+fails. All extend an existing page: the rule "no new pages until Phases 91-93 land" holds, and what is left there mostly waits for dates.
+
+Every new source follows the same path: fetcher, table, loader and `ingest.py` command in `market-data`, an entry in `refresh.py`'s
+lanes, then `analytics/`, endpoint, panel. Terms are read before anything is displayed, and a required credit goes on the page.
+
+| Phase | Goal | Where | New source | Sessions |
+|---|---|---|---|---|
+| 94 | An imbalance price half an hour old instead of two weeks | `/imbalance` | Netztransparenz, login in hand | 1-2 |
+| 95 | No hole in German and Danish generation | `/generation`, `/power` | Energinet, Energy-Charts | 1 each |
+| 96 | New plant outages in the daily brief | `/brief` | none, already recorded | 1 |
+| 97 | Gas outages | `/gas`, `/brief` | GIE, ENTSOG | 1-2 |
+| 98 | Which grid limit was binding | `/power`, `/brief` | JAO | 2 |
+| 99 | Which fuel set the price, and what wind and solar earn | `/power` | none | 2 |
+| 100 | German gas demand | `/gas` | Trading Hub Europe | 1-2 |
+
+### Phase 94 - A near-live German imbalance price
+
+*Goal: `/imbalance` shows today's estimated price, marked as an estimate, next to the settled one that is about two weeks behind.*
+
+The four grid operators publish an estimate of the reBAP ("AEP-Schaetzer") within about 30 minutes. Checked: same API and login as `rebap-de`,
+history from 13 March 2023, and over November 2026 a median gap to the settled price of 1.24 EUR/MWh (mean 3.42, 95th percentile 10.4),
+same sign 99.9% of the time. It also bears on Phase 91: part of the signal's 65.6% uses inputs not published in time.
+
+- [ ] Doubt: read the reuse terms on netztransparenz.de. Not read yet.
+- [ ] Fetcher on `GET {_BASE}/NrvSaldo/AepSchaetzer/Betrieblich/{start}/{end}` (`fetchers/netztransparenz.py` has the token and the CSV
+      parser). A quarter-hour can be listed before it has a value: store no empty row. Backfill from 2023-03-13.
+- [ ] Record when each value is first seen, like `nrv_live.py`: one request every 15 minutes. Without it no later test can say what was known when.
+- [ ] Gap to the settled price per year and on the most expensive 1% of quarter-hours: a good median can hide the days that matter.
+- [ ] Decide how fresh the page needs to be. Twice a day comes free with the refresh; fresher needs a small file of its own beside the
+      snapshot, since the API never reads PostgreSQL.
+- [ ] Panel: today's estimate, the settled history, and the gap between them, never joined into one line.
+- [ ] Correct `quant/docs/ideas.md` ("A live-capable imbalance signal"), which says no operational price exists.
+
+**Done when:** the page shows a price less than a day old, labelled as an estimate with its time, and the stored gap is on the page.
+
+### Phase 95 - Backups for the holes in generation
+
+*Goal: a country whose data ENTSO-E stops publishing keeps its generation, with the other source named.*
+
+German wind and solar stop at 27 December 2026 and Danish generation at 4 November (still so on 2 January). Two independent parts.
+
+Denmark, [Energinet](https://api.energidataservice.dk/dataset/ElectricityProdex5MinRealtime), no key: 5-minute wind, solar and plant output for
+DK1 and DK2, complete on the days checked.
+
+- [ ] Doubt: offshore wind read 592 MW against ENTSO-E's 367 on 3 November. Compare a month when both published, per technology, before
+      trusting it. `GenerationProdTypeExchange` has the full fuel mix and may match better.
+- [ ] Fill from 4 November 2026 on, in a table of its own and never over an ENTSO-E value (pattern: `power_prices_fallback`).
+
+Germany, [Energy-Charts](https://api.energy-charts.info/), no key, CC BY 4.0 to confirm per series:
+
+- [ ] Doubt: it may be publishing its own estimates where ENTSO-E is silent, and it timed out on 2 January. Compare November and
+      December with the ENTSO-E values.
+- [ ] If ENTSO-E has filled the gap by then, still build it: the same hole will come back, and SMARD has it too.
+- [ ] Mark filled days on the chart and in the zone panel, and hand over to ENTSO-E when it returns.
+
+**Done when:** both holes are filled, the source is named on the page, and a test shows an ENTSO-E value always wins.
+
+### Phase 96 - Power plant outages in the daily brief
+
+*Goal: the brief says which large plants went down since yesterday.*
+
+`entsoe_outage_revision` holds every notice seen since 13 December 2026: 2 to 15 new forced outages of 300 MW or more a day.
+
+- [ ] `outage_facts` in `analytics/brief.py`: new forced outages of 300 MW or more first seen since the last brief, with plant, fuel, MW and
+      expected return. Read A80 or A77, never their sum; drop cancelled notices (`A09`).
+- [ ] The brief ranks by how unusual a move is against its past, and three weeks of notices is too short for that. Start with a fixed
+      threshold and say so; rank once 90 days are stored (mid-March 2027).
+- [ ] A hole in the recording must not read as "no outage": `load_outages_as_of` already raises in that case.
+
+**Done when:** replayed on ten past days, each line matches the notices, and a quiet day says nothing.
+
+### Phase 97 - Gas outages on /gas
+
+*Goal: a storage level, an LNG terminal or a pipeline that drops comes with its cause.*
+
+[GIE](https://iip.gie.eu/api) (paged, `?page=N`) and [ENTSOG](https://transparency.entsog.eu/api/v1/urgentmarketmessages) publish the operators' outage
+messages, no key. On 2 January GIE listed an unplanned outage at the Adriatic LNG terminal until 5 January.
+
+- [ ] Doubt: GIE's data usage page is empty and ENTSOG's terms were not read. If display is not allowed, stop here.
+- [ ] Fetch the whole GIE feed once: how far back it goes, how messages are revised and withdrawn.
+- [ ] Table with every revision and its first-seen time, as for power outages.
+- [ ] Match operators and sites to the facilities of `/gas` (`agsi-facilities`, `alsi-facilities`), and list what does not match.
+- [ ] Panel on `/gas`: current and announced outages with the capacity lost; then a line in the brief.
+
+**Done when:** an outage running today appears on the right site, and an ended one disappears.
+
+### Phase 98 - Which grid limit was binding
+
+*Goal: when two countries' prices part, `/power` names the limit that did it.*
+
+[JAO shadow prices](https://publicationtool.jao.eu/core/api/data/shadowPrices), no key: each binding limit of the Core region with its price in EUR per
+MW, hour by hour, and its effect on each zone. `jao_max_net_positions.py` already handles this site's limits (two days a request, one a second).
+
+- [ ] Doubt: can a visitor read it? Take one week and turn `cnecName` into "line from A to B, country": some entries are not lines
+      ("External Constraint PL_SE4_SwePol_import"). Stop if most names stay unreadable.
+- [ ] Read JAO's data terms.
+- [ ] Fetcher and table: binding rows only, zone effects as an array, compressed like `da_auction_curves`.
+- [ ] Check: with the published zone effects, the limits must add up to the price gaps between Core zones in `power_prices`. This proves the reading.
+- [ ] Zone panel: the limits that moved this zone's price on the day shown, largest first. Brief: the top one when a gap is unusual.
+
+**Done when:** the sum matches the price gaps on a month of hours, and the day of a large FR-DE gap names its cause.
+
+### Phase 99 - Which fuel set the price, and what wind and solar earn
+
+*Goal: per zone and hour, the likely price setter; per month, the average price wind and solar actually sold at.*
+
+Method seen in [Obsyd](https://github.com/jo20ow/Obsyd) (AGPL: take the idea, copy no code). It assumes a fixed fuel order; the hub has gas, carbon and coal prices
+and can order plants by running cost (`quant_lib.power.spreads`).
+
+- [ ] The price wind and solar earn needs nothing new: hourly output times hourly price, over output, as a share of the plain average.
+      Build it first. Phase 80 shows the curve behind it, not the figure.
+- [ ] Doubt on the price setter: imports and hydro set many prices and the method cannot see them, and nobody publishes an accuracy
+      figure. Test on one year of DE-LU: the named fuel's running cost must be closer to the price than that of the next fuel either side.
+- [ ] Show it only where the test passes, with "imports or hydro" as an answer of its own.
+
+**Done when:** the earned price is on the zone panel, and the price setter is shown with its measured hit rate or dropped.
+
+### Phase 100 - German gas demand
+
+*Goal: `/gas` shows what Germany burns each day, households against large users, next to what it stores.*
+
+Trading Hub Europe publishes it monthly by file, daily inside:
+`https://api.tradinghub.eu/api/website/evoq/GetAggregierteVerbrauchsdatenChart?DatumStart=MM/YYYY`, with a `Referer` of its publications page. Checked on December 2026.
+
+- [ ] Doubt: read the data terms. This is the address behind their own chart, not a documented API, so it can change without notice.
+- [ ] How far back it goes, how late it is, and whether past days are revised.
+- [ ] Demand against the temperature of the day, so that a cold week does not read as a trend.
+- [ ] Panel on the German storage view. France (ODRE) and Denmark (Energinet `Gasflow`) only if the German one proves useful.
+
+**Done when:** demand, temperature and storage change can be read side by side for a winter week.
+
+### Small finds, no phase of their own
+
+- [ ] Data checks at refresh: solar output at night, long runs of zeros, sudden jumps. A few plain rules, as in Obsyd's `quality.py`; a library is too heavy.
+- [ ] US plants: [PUDL](https://github.com/catalyst-cooperative/pudl) (MIT) instead of the list scraped from cleanview.co, if it has the same plants.
+- [ ] Forecast desk, quarter-hours (`quant/docs/ROADMAP-forecast-ml.md`, Phase 20): use a
+      [28-day average shape](https://github.com/soentkeblindow/day-ahead-forecast-live-ops) as the first rival of the flat hour.
+
 ## 10. Deliberately NOT building (v1)
 
 - **Intraday/live power prices**: ENTSO-E DA only. This is a daily app; no websockets,
@@ -446,6 +587,11 @@ fourth, p2_d1, was dropped (CHANGELOG). What is left is to read the records and 
   transport-arb -> freight).
 - **Auth / users / preferences**: public read-only app, like freight.
 - **Forecasts of any kind**: this app reports markets; it does not predict them.
+- **Looked at on 2027-01-02 and left out**: gridstatus (its pandas conflicts with ours), PJM prices (no
+  republishing by non-members), the Asian LNG price from Yahoo (a CME contract, paid for public display),
+  pandera and Great Expectations (too heavy for a few rules), uPlot (no slow chart measured), PriceFM (no
+  licence), SMARD as a backup for German generation (same gap as ENTSO-E), and the winter storage outlook
+  of eu-gas-balance (biased by 51 TWh by its own figures).
 - **Bun, SSR, deck.gl**: npm + client-side Vite + plain Leaflet are enough; the maps
   are ~30 polygons, not 1500 moving points.
 
