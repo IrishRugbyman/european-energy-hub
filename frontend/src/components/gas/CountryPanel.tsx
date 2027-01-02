@@ -19,6 +19,7 @@ import {
 import { api, type GasPaceStats, type GasYearTrack, type StorageLatestRow } from '@/lib/api'
 import { countryName, gasFillColor } from '@/lib/scales'
 import { fmtDelta, fmtPct } from '@/lib/utils'
+import { STORAGE_RULE } from '@/lib/gasPace'
 
 interface Props {
   country: string
@@ -321,7 +322,7 @@ function CountryPaceBar({ pace }: { pace: GasPaceStats }) {
   return (
     <div className="px-4 py-3 border-b border-border">
       <div className="flex items-center justify-between mb-2">
-        <p className="text-xs text-muted-foreground font-medium">Pace to 90% by Nov 1 {targetYear}</p>
+        <p className="text-xs text-muted-foreground font-medium" title={STORAGE_RULE}>Pace to 90% by Nov 1 {targetYear}, the usual peak</p>
         {onTrack != null && (
           <span className={`text-xs px-1.5 py-0.5 rounded font-medium ${onTrack ? 'bg-green-900/50 text-green-400' : 'bg-red-900/50 text-red-400'}`}>
             {onTrack ? 'On track' : 'Behind'}

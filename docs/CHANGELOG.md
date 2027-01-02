@@ -1,5 +1,25 @@
 # Energy Hub Changelog
 
+## 2027-01-02 - Gas storage rule, forecasts a day earlier, lighter landing page
+
+- `/gas` stated a rule that no longer exists: 90% by 1 November, with steps in August, September and October. Since Regulation (EU)
+  2025/1733 the 90% counts on any one day from 1 October to 1 December, each country may deviate by 10 points or more, and the steps are
+  indicative and set per country. The page says so, the steps are gone (`next_interim_*` left the API), and it shows how the last window went.
+  A store that reached 90% and then drew down in October is no longer "Behind". The pace still aims at 1 November, now named as what it is:
+  the usual peak (between 9 October and 13 November every year from 2016 to 2026).
+- That result counts member states only: 75.0% at most in 2026. The stored "EU" series also counts Ukraine since 2022 (decision of 2026-06-24)
+  and would read 66.7%, and "not met" for 2022 to 2024, when members reached 95 to 99%. The other EU figures are unchanged, and the page says it.
+- Wind and solar forecasts of NL, BE, FR and IT-NORD, and the IT-NORD load forecast, are now fetched by the refresh itself (`INGEST_ARGS`).
+  The nightly ingest stops before today's delivery, so their `/spreads` readings were a trading day behind DE-LU's, more around weekends.
+  About 80 seconds more per refresh in the second ENTSO-E lane. From the refresh of 2 January, 13:45 UTC, the calls of these zones use the
+  fresher day; the rule in `docs/PREREG-hub-calls.md` (last trading day with every input) is the same, its remark on late forecasts is not.
+- Two traps that the earlier forecasts would have sprung. French, Belgian and Dutch nuclear read 0 GW on a day after the last published
+  output: the last reading is now carried, for 14 days at most, then the day is left out. And a day with only part of a zone's technologies
+  counted the others as 0 MW: on 1 and 2 January ENTSO-E had Germany's offshore wind alone. Such a day is now left out until it is whole.
+  In the history that drops 481 zone-days of 134,040, one of them German (2026-09-08); no kept value changed.
+- The landing page no longer loads recharts or leaflet (154 kB compressed): each page is its own chunk, and the library groups in
+  `vite.config.ts` are ordered so that react and clsx stay out of them. A tab left open across a deploy reloads once by itself.
+
 ## 2027-01-01 - Daily brief (Phase 92)
 
 - New page `/brief`, first in the header, and its text on the landing page: what moved since the day before, the most unusual moves first.

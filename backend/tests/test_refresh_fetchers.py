@@ -25,7 +25,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from refresh import DEFAULT_INGEST_TIMEOUT, INGEST_FETCHERS, INGEST_TIMEOUTS  # noqa: E402
+import refresh  # noqa: E402
+from refresh import (  # noqa: E402
+    DEFAULT_INGEST_TIMEOUT,
+    INGEST_ARGS,
+    INGEST_FETCHERS,
+    INGEST_TIMEOUTS,
+)
 
 MARKET_DATA_DIR = Path(__file__).resolve().parents[3] / "market-data"
 MARKET_DATA_VENV = MARKET_DATA_DIR / ".venv" / "bin" / "python"
@@ -98,6 +104,37 @@ def test_every_ingest_fetcher_is_a_real_cli_command():
     assert commands, "parsed no commands from ingest.py --help; the parser needs updating"
     missing = [f for f in INGEST_FETCHERS if f not in commands]
     assert not missing, f"not valid `ingest.py` commands: {missing}"
+
+
+@needs_market_data
+@pytest.mark.parametrize("fetcher", sorted(INGEST_ARGS))
+def test_ingest_options_are_ones_the_command_takes(fetcher):
+    assert fetcher in INGEST_FETCHERS
+    shown = subprocess.run(
+        [str(MARKET_DATA_VENV), "ingest.py", fetcher, "--help"],
+        cwd=str(MARKET_DATA_DIR),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    ).stdout
+    for option in (a for a in INGEST_ARGS[fetcher] if a.startswith("--")):
+        assert f"{option} " in shown, f"{fetcher} has no {option}"
+
+
+def test_run_ingest_passes_the_options(monkeypatch):
+    seen = []
+
+    def fake_run(cmd, **kwargs):
+        seen.append(cmd[2:])
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(refresh.subprocess, "run", fake_run)
+    assert refresh.run_ingest("entso-e-load") is None
+    assert refresh.run_ingest("agsi") is None
+    assert seen == [
+        ["entso-e-load", "--zone", "IT-NORD", "--kind", "forecast", "--ahead", "1"],
+        ["agsi"],
+    ]
 
 
 class _FakeClock:

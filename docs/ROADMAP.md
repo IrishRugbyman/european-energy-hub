@@ -412,8 +412,6 @@ fourth, p2_d1, was dropped (CHANGELOG). What is left is to read the records and 
 - [ ] Reading call: verdict at 60 target days, by the rule in the PREREG file (about mid-March 2027). In the
       replay a rule with no model beats the reading in four zones of five: decide before then whether
       `/spreads` should keep showing it as a signal.
-- [ ] Wind and solar forecasts of NL, BE, IT-NORD and FR reach `generation_forecast_daily` one to three days
-      after DE-LU's, so their readings are older: check the per-zone ingest.
 
 ### Phase 92 - Daily brief: what is left
 

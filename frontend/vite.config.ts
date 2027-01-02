@@ -4,8 +4,16 @@ import react from '@vitejs/plugin-react'
 import path from 'path'
 import { defineConfig } from 'vite'
 
+/** Matches a module of one of these packages, whatever the nesting of node_modules. */
+const inPackage = (names: string) => new RegExp(`[\\\\/]node_modules[\\\\/](${names})[\\\\/]`)
+
 export default defineConfig({
-  plugins: [TanStackRouterVite({ routesDirectory: './src/routes' }), react(), tailwindcss()],
+  plugins: [
+    // One chunk per page: without it every page, and the recharts they share, loads on the landing page.
+    TanStackRouterVite({ routesDirectory: './src/routes', autoCodeSplitting: true }),
+    react(),
+    tailwindcss(),
+  ],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -18,21 +26,30 @@ export default defineConfig({
     },
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return
-          if (id.includes('@tanstack/react-router')) return 'tanstack-router'
-          if (id.includes('@tanstack/react-query')) return 'tanstack-query'
-          if (id.includes('plotly')) return 'plotly'
-          // before the leaflet rule: '@maplibre/maplibre-gl-leaflet' contains 'leaflet', and landing
-          // maplibre in the leaflet chunk would defeat VectorBasemap's dynamic import (freight hit this)
-          if (id.includes('maplibre')) return 'maplibre'
-          if (id.includes('leaflet')) return 'leaflet'
-          if (id.includes('lucide-react')) return 'lucide'
-          if (id.includes('recharts') || id.includes('/d3-') || id.includes('/d3/')) return 'recharts'
-          if (id.includes('react-dom')) return 'react-dom'
-          if (id.match(/[\\/]react[\\/]/)) return 'react'
+        codeSplitting: {
+          // A group also takes what its modules import. The shared libraries therefore go first: when
+          // React and clsx fell in the leaflet and recharts chunks, every page had to load both.
+          groups: [
+            { name: 'react', test: inPackage('react|react-dom|scheduler|use-sync-external-store'), priority: 30 },
+            { name: 'clsx', test: inPackage('clsx|tailwind-merge'), priority: 30 },
+            { name: 'tanstack-router', test: inPackage('@tanstack/(react-router|router-core|history|react-store|store)'), priority: 20 },
+            { name: 'tanstack-query', test: inPackage('@tanstack/(react-query|query-core)'), priority: 20 },
+            { name: 'lucide', test: inPackage('lucide-react'), priority: 20 },
+            { name: 'plotly', test: /node_modules.*plotly/, priority: 10 },
+            // Leaflet before maplibre, and by exact package: '@maplibre/maplibre-gl-leaflet' imports
+            // leaflet, so maplibre going first would take it and load with every map, which would
+            // defeat VectorBasemap's dynamic import (freight hit the reverse case)
+            {
+              name: 'leaflet',
+              // not its stylesheet: main.tsx imports that, and would load the library with it
+              test: (id) => inPackage('leaflet|react-leaflet|@react-leaflet/core').test(id) && !id.includes('.css'),
+              priority: 15,
+            },
+            { name: 'maplibre', test: /node_modules.*maplibre/, priority: 9 },
+            { name: 'recharts', test: inPackage('recharts|d3-[a-z]+|d3'), priority: 7 },
+          ],
         },
       },
     },

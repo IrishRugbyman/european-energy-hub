@@ -78,9 +78,10 @@ export interface GasPaceStats {
   seasonal_inj_avg_gwh_d: number | null
   seasonal_inj_p25_gwh_d: number | null
   seasonal_inj_p75_gwh_d: number | null
-  next_interim_date: string | null
-  next_interim_pct: number | null
-  next_interim_required_gwh_d: number | null
+  window_start: string
+  window_end: string
+  window_best_pct: number | null
+  window_best_day: string | null
   history: GasPacePoint[]
 }
 

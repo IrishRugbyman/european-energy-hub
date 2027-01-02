@@ -134,8 +134,9 @@ rebuilding the layer. Everything outside the map is normal declarative React.
   layer *type* (symbol vs the rest), threads `VITE_CARTO_KEY` (in `.env`, same key as freight)
   through every CARTO URL, rejects a 200 that is not a style document, and falls back to
   OpenFreeMap. Mirrors freight's `lib/basemap.ts`. maplibre-gl is dynamically imported into its
-  own chunk: the `maplibre` rule in `vite.config.ts` must stay above the `leaflet` rule, since
-  `@maplibre/maplibre-gl-leaflet` contains "leaflet". Never add a `TileLayer` back.
+  own chunk: in `vite.config.ts` the `leaflet` group must match by exact package and outrank
+  `maplibre`. `@maplibre/maplibre-gl-leaflet` imports leaflet, so a group that takes one takes the
+  other, and every map would load maplibre up front. Never add a `TileLayer` back.
 - GeoJSON assets live in `public/geo/` and are vendored, not generated at build time. The
   curl + script recipes and the electricitymaps -> ENTSO-E zone name mapping are in
   `geo-README.md`.
@@ -174,9 +175,10 @@ Section-local chart helpers and tooltip components stay co-located with their se
 
 ## Build and deploy
 
-`vite.config.ts` splits router/query/leaflet/lucide/recharts/react into manual chunks so
-recharts stays off the critical path for the map pages. Keep new heavy deps out of the
-initial chunk.
+Each page is its own chunk (`autoCodeSplitting`), and `vite.config.ts` groups the libraries so that
+the landing page loads neither recharts nor leaflet. A group also takes what its modules import, so
+the shared libraries (react, clsx) need the highest priority. After a change there, open `/` in the
+production build and look at the scripts it loads: a wrong order still works, only slower.
 
 `npm run build` runs `tsc -b` first, so a type error fails the build. Fix types, do not `any`
 past them. CI (`.github/workflows/ci.yml`) runs backend ruff, then `npm ci --ignore-scripts`, lint,

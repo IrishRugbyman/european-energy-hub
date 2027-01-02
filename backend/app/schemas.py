@@ -104,7 +104,7 @@ class GasPacePoint(BaseModel):
 
 class GasPaceStats(BaseModel):
     country: str
-    # Nov-Mar is 'withdrawal': no verdict against the 1 Nov target and no projection
+    # Nov-Mar is 'withdrawal': no pace verdict and no projection
     season: Literal["injection", "withdrawal"]
     current_pct: float | None
     current_date: str
@@ -119,9 +119,12 @@ class GasPaceStats(BaseModel):
     seasonal_inj_avg_gwh_d: float | None = None
     seasonal_inj_p25_gwh_d: float | None = None
     seasonal_inj_p75_gwh_d: float | None = None
-    next_interim_date: str | None = None
-    next_interim_pct: float | None = None
-    next_interim_required_gwh_d: float | None = None
+    # The latest legal window (1 Oct to 1 Dec) and the fullest day reached in it. For EU: member
+    # states only, unlike current_pct, which also counts Ukraine
+    window_start: str
+    window_end: str
+    window_best_pct: float | None = None
+    window_best_day: str | None = None
     history: list[GasPacePoint]
 
 

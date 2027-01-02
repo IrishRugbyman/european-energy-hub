@@ -93,6 +93,10 @@ def _empty_forecast_daily() -> pd.DataFrame:
     return pd.DataFrame(columns=list(FORECAST_DAILY_COLS))
 
 
+# How long the last nuclear reading stands in for the days not published yet.
+_NUCLEAR_CARRY_DAYS = 14
+
+
 def _build_nuclear_lag(conn) -> pd.DataFrame | None:
     """Daily nuclear generation (GW), lagged 1 day within each zone.
 
@@ -123,7 +127,53 @@ def _build_nuclear_lag(conn) -> pd.DataFrame | None:
     nuc["gen_date"] = pd.to_datetime(nuc["gen_date"])
     nuc = nuc.sort_values(["zone", "gen_date"]).reset_index(drop=True)
     nuc["nuclear_lag1_gw"] = nuc.groupby("zone")["nuclear_gw"].shift(1)
+    # The forecast runs past the last reading, by one to three days for France: those days carry it.
+    # Left to the merge they would read 0 GW. Past _NUCLEAR_CARRY_DAYS the value is unknown (NaN),
+    # and a zone that stopped reporting long ago (DE-LU, closed in April 2023) gets no such rows.
+    last = nuc.groupby("zone").tail(1)
+    last = last[last["gen_date"] >= nuc["gen_date"].max() - pd.Timedelta(days=90)]
+    ahead = []
+    for r in last.itertuples():
+        for n in range(1, 91):
+            known = n <= _NUCLEAR_CARRY_DAYS
+            ahead.append(
+                {
+                    "zone": r.zone,
+                    "gen_date": r.gen_date + pd.Timedelta(days=n),
+                    "nuclear_lag1_gw": r.nuclear_gw if known else np.nan,
+                }
+            )
+    nuc = pd.concat([nuc, pd.DataFrame(ahead)], ignore_index=True)
     return nuc[["zone", "gen_date", "nuclear_lag1_gw"]]
+
+
+# A technology forecast within this many days still counts as one the zone publishes.
+_TECH_EXPECTED_DAYS = 30
+
+
+def _wind_solar_forecast(df: pd.DataFrame) -> pd.DataFrame:
+    """Long (zone, gen_date, tech, mw) -> wide wind (on+off) + solar MW, whole days only.
+
+    A day that lacks a technology the zone forecast above zero in the last 30 days is not published
+    yet, so it is left out: on 2027-01-01 ENTSO-E had Germany's offshore wind alone, which read as
+    0 MW onshore and 0 MW solar.
+    """
+    if df is None or df.empty:
+        return pd.DataFrame(columns=["zone", "gen_date", "wind_mw", "solar_mw"])
+    w = df.pivot_table(index=["zone", "gen_date"], columns="tech", values="mw", aggfunc="sum")
+    w.columns.name = None
+    w = w.reset_index().sort_values(["zone", "gen_date"], ignore_index=True)
+    days = pd.to_datetime(w["gen_date"])
+    whole = pd.Series(True, index=w.index)
+    for c in ("wind_onshore", "wind_offshore", "solar"):
+        if c not in w.columns:
+            w[c] = np.nan
+        last_seen = days.where(w[c] > 0).groupby(w["zone"]).ffill()
+        expected = (days - last_seen).dt.days <= _TECH_EXPECTED_DAYS
+        whole &= ~(w[c].isna() & expected)
+    w["wind_mw"] = w["wind_onshore"].fillna(0.0) + w["wind_offshore"].fillna(0.0)
+    w["solar_mw"] = w["solar"].fillna(0.0)
+    return w.loc[whole, ["zone", "gen_date", "wind_mw", "solar_mw"]].reset_index(drop=True)
 
 
 def _build_generation_forecast_daily(daily: pd.DataFrame) -> pd.DataFrame:
@@ -170,21 +220,7 @@ def _build_generation_forecast_daily(daily: pd.DataFrame) -> pd.DataFrame:
         logger.warning("generation_forecast_daily: missing forecast or load data")
         return _empty_forecast_daily()
 
-    def _pivot_ws(df: pd.DataFrame) -> pd.DataFrame:
-        """Long (zone, gen_date, tech, mw) -> wide wind (on+off) + solar MW."""
-        if df is None or df.empty:
-            return pd.DataFrame(columns=["zone", "gen_date", "wind_mw", "solar_mw"])
-        w = df.pivot_table(index=["zone", "gen_date"], columns="tech", values="mw", aggfunc="sum")
-        w.columns.name = None
-        w = w.reset_index()
-        for c in ("wind_onshore", "wind_offshore", "solar"):
-            if c not in w.columns:
-                w[c] = 0.0
-        w["wind_mw"] = w["wind_onshore"].fillna(0.0) + w["wind_offshore"].fillna(0.0)
-        w["solar_mw"] = w["solar"].fillna(0.0)
-        return w[["zone", "gen_date", "wind_mw", "solar_mw"]]
-
-    fc = _pivot_ws(gen_fc).rename(columns={"wind_mw": "wind_fc", "solar_mw": "solar_fc"})
+    fc = _wind_solar_forecast(gen_fc).rename(columns={"wind_mw": "wind_fc", "solar_mw": "solar_fc"})
     act = daily[["zone", "gen_date", "wind", "solar"]].rename(
         columns={"wind": "wind_act", "solar": "solar_act"}
     )
@@ -221,7 +257,15 @@ def _build_generation_forecast_daily(daily: pd.DataFrame) -> pd.DataFrame:
     # Nuclear D-1 lag: merge by zone + gen_date (both as datetime for the merge, then stringify)
     df["gen_date"] = pd.to_datetime(df["gen_date"])
     if nuclear_lag is not None and not nuclear_lag.empty:
-        df = df.merge(nuclear_lag, on=["zone", "gen_date"], how="left")
+        known_from = nuclear_lag.dropna().groupby("zone")["gen_date"].min()
+        df = df.merge(nuclear_lag, on=["zone", "gen_date"], how="left", indicator="nuclear_row")
+        # A zone with reactors and no usable reading: the day is unknown, not without nuclear
+        unknown = (
+            (df["nuclear_row"] == "both")
+            & df["nuclear_lag1_gw"].isna()
+            & (df["gen_date"] > df["zone"].map(known_from))
+        )
+        df = df[~unknown].drop(columns="nuclear_row")
         df["nuclear_lag1_gw"] = df["nuclear_lag1_gw"].fillna(0.0).round(4)
     else:
         df["nuclear_lag1_gw"] = 0.0

@@ -121,9 +121,27 @@ _OTHER = [
 # series at once, so two lanes make at most 16, some 60 a minute.
 # The nightly ingest covers ntc and scheduled, so what only runs here goes before them.
 _ENTSOE = ["entso-e-prices", "entso-e-gen-full"]
-_ENTSOE_2 = ["entso-e-hydro", "entso-e-ntc", "entso-e-scheduled"]
+_ENTSOE_2 = [
+    "entso-e-gen-forecast",
+    "entso-e-load",
+    "entso-e-hydro",
+    "entso-e-ntc",
+    "entso-e-scheduled",
+]
 INGEST_LANES = [_GAS_STORAGE, _OTHER, _ENTSOE, _ENTSOE_2]
 INGEST_FETCHERS = [f for lane in INGEST_LANES for f in lane]
+
+# Options of a fetcher that is not run bare. The nightly ingest stops before today's delivery, so the
+# zones read on /spreads next to DE-LU (which has its own half-hourly timer in market-data) were a
+# trading day behind it. --ahead 1 asks for today and tomorrow. The load forecasts of NL, BE and FR
+# already come from market-data's neighbour-load timer.
+INGEST_ARGS = {
+    "entso-e-gen-forecast": [
+        *("--zone", "NL", "--zone", "BE", "--zone", "FR", "--zone", "IT-NORD"),
+        *("--ahead", "1"),
+    ],
+    "entso-e-load": ["--zone", "IT-NORD", "--kind", "forecast", "--ahead", "1"],
+}
 
 # Per-fetcher subprocess timeouts in seconds. Anything unlisted gets DEFAULT_INGEST_TIMEOUT.
 DEFAULT_INGEST_TIMEOUT = 600
@@ -169,7 +187,7 @@ def run_ingest(fetcher: str, timeout: float | None = None) -> str | None:
         if timeout is not None:
             fetch_timeout = min(fetch_timeout, timeout)
         result = subprocess.run(
-            [str(MARKET_DATA_VENV), "ingest.py", fetcher],
+            [str(MARKET_DATA_VENV), "ingest.py", fetcher, *INGEST_ARGS.get(fetcher, [])],
             cwd=str(MARKET_DATA_DIR),
             capture_output=True,
             text=True,

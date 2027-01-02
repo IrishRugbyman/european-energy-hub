@@ -24,6 +24,7 @@ import { GasMap, type GasColorMode } from '@/components/gas/GasMap'
 import { CountryPanel } from '@/components/gas/CountryPanel'
 import { GasFlowPanel } from '@/components/gas/GasFlowPanel'
 import { StaleBanner } from '@/components/StaleBanner'
+import { STORAGE_RULE, windowResult } from '@/lib/gasPace'
 
 export const Route = createFileRoute('/gas')({
   component: GasDashboard,
@@ -347,14 +348,10 @@ function PaceWidget({ eu }: { eu: GasPaceStats }) {
   const seasAvg = eu.seasonal_inj_avg_gwh_d
   const seasP25 = eu.seasonal_inj_p25_gwh_d
   const seasP75 = eu.seasonal_inj_p75_gwh_d
-  const niDate = eu.next_interim_date
-  const niPct = eu.next_interim_pct
-  const niReq = eu.next_interim_required_gwh_d
+  const lastWindow = windowResult(eu)
 
   const vsNorm = curRate != null && seasAvg != null ? curRate - seasAvg : null
   const vsNormColor = vsNorm == null ? '#6b7280' : vsNorm >= 0 ? '#22c55e' : '#f87171'
-  const niOnTrack = niReq != null && curRate != null ? curRate >= niReq : null
-  const niColor = niOnTrack === true ? '#22c55e' : niOnTrack === false ? '#f87171' : '#6b7280'
 
   return (
     <div className="p-2">
@@ -380,7 +377,7 @@ function PaceWidget({ eu }: { eu: GasPaceStats }) {
           </div>
         </div>
       </div>
-      {/* Winter: how fast stores empty. A pace towards the 1 Nov target means nothing yet. */}
+      {/* Winter: how fast stores empty. A pace towards the target means nothing yet. */}
       {withdrawing && (
         <div className="text-xs text-muted-foreground mb-1 space-y-0.5">
           <div className="flex items-center justify-between">
@@ -391,12 +388,13 @@ function PaceWidget({ eu }: { eu: GasPaceStats }) {
             <span>5-year average, this date</span>
             <span>{fmtTwhPerDay(seasAvg)} TWh/d</span>
           </div>
-          <div>Pace to 90% by 1 Nov {eu.target_date.slice(0, 4)}: shown from April.</div>
+          {lastWindow && <div title={STORAGE_RULE}>90% target {lastWindow}. Member states only: the EU fill above also counts Ukraine.</div>}
+          <div>Pace to 90% for {eu.target_date.slice(0, 4)}: shown from April.</div>
         </div>
       )}
-      {/* Nov 1 target */}
+      {/* The pace aims at 1 November, when stores usually peak; the law accepts any day of the window */}
       {!withdrawing && <div className="flex items-center justify-between text-xs mb-0.5">
-        <span className="text-muted-foreground">90% by Nov 1</span>
+        <span className="text-muted-foreground" title={STORAGE_RULE}>90% by Nov 1*</span>
         <span>
           <span className="text-muted-foreground">need </span>
           <span className="font-medium text-foreground">{reqRate != null ? `${(reqRate / 1000).toFixed(1)}` : '--'}</span>
@@ -404,11 +402,9 @@ function PaceWidget({ eu }: { eu: GasPaceStats }) {
           <span className="font-medium" style={{ color: statusColor }}>{curRate != null ? `${(curRate / 1000).toFixed(1)} TWh/d` : '--'}</span>
         </span>
       </div>}
-      {/* Next interim target */}
-      {!withdrawing && niDate && niPct && (
-        <div className="flex items-center justify-between text-xs mb-0.5">
-          <span style={{ color: niColor }}>{niPct}% by {niDate.slice(5)}</span>
-          <span className="text-muted-foreground">{niReq != null ? `need ${(niReq / 1000).toFixed(1)} TWh/d` : ''}</span>
+      {!withdrawing && (
+        <div className="text-[10px] text-muted-foreground mb-0.5">
+          * usual peak; the EU rule accepts any day from 1 Oct to 1 Dec
         </div>
       )}
       {/* Seasonal norm */}
@@ -739,7 +735,7 @@ function StorageCountryCompare({ rows }: { rows: StorageCountryRow[] }) {
           />
           {/* Winter target reference lines */}
           <ReferenceLine y={90} stroke="#22c55e" strokeDasharray="4 2" strokeWidth={1}
-            label={{ value: '90% (Nov)', position: 'insideTopRight', fontSize: 8, fill: '#22c55e' }}
+            label={{ value: '90% EU target', position: 'insideTopRight', fontSize: 8, fill: '#22c55e' }}
           />
           <ReferenceLine y={75} stroke="#fbbf24" strokeDasharray="3 2" strokeWidth={1} opacity={0.6}
             label={{ value: '75%', position: 'insideTopRight', fontSize: 8, fill: '#fbbf24' }}
@@ -914,13 +910,14 @@ function StorageRankings({
             <div className="flex items-center justify-center h-24 text-muted-foreground text-xs">Loading...</div>
           ) : paceData.season === 'withdrawal' ? (
             <p className="text-xs text-muted-foreground px-4 pt-3">
-              Withdrawal season: stores are emptying, so a pace towards 90% by {paceData.target_date} means
-              nothing yet. It is back in April.
+              Withdrawal season: stores are emptying, so a pace towards 90% means nothing yet. It is back
+              in April. {STORAGE_RULE}
             </p>
           ) : (
             <>
               <p className="text-xs text-muted-foreground px-4 pt-3 pb-1">
-                Current vs required injection rate (GWh/d) to reach 90% by {paceData.target_date}
+                Current vs required injection rate (GWh/d) to reach 90% by {paceData.target_date}, when stores
+                usually peak. {STORAGE_RULE}
               </p>
               <PaceComparisonChart rows={paceData.rows} onSelect={onSelect} />
               <p className="text-xs text-muted-foreground px-4 pb-2">Click a row to open country detail</p>

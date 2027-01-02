@@ -7,11 +7,14 @@ shapes seen in market_data in December 2026.
 
 import pandas as pd
 import pytest
+from analytics import generation
 from analytics.generation import (
     Gap,
     _build_generation_latest_from_daily,
+    _build_nuclear_lag,
     _judge_rows,
     _pivot_and_merge_wind,
+    _wind_solar_forecast,
 )
 
 START = pd.Timestamp("2026-12-10 00:00")
@@ -297,3 +300,71 @@ def test_latest_zone_with_no_complete_day_is_still_listed():
         {"zone": ["XX", "XX"], "gen_date": ["2026-12-01", "2026-12-02"], "total_mw": [None, None]}
     )
     assert _build_generation_latest_from_daily(daily)["gen_date"].tolist() == ["2026-12-02"]
+
+
+# ------------------------------------------------------------------ the day-ahead forecast table
+
+
+def _forecast(days: dict[str, dict[str, float]], zone: str = "DE-LU") -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {"zone": zone, "gen_date": pd.Timestamp(d).date(), "tech": t, "mw": mw}
+            for d, techs in days.items()
+            for t, mw in techs.items()
+        ]
+    )
+
+
+WHOLE = {"wind_onshore": 17000.0, "wind_offshore": 4000.0, "solar": 1500.0}
+
+
+def test_forecast_day_with_offshore_wind_alone_is_left_out():
+    # ENTSO-E on 2027-01-01: offshore was there, onshore and solar were not
+    out = _wind_solar_forecast(
+        _forecast({"2026-12-31": WHOLE, "2027-01-01": {"wind_offshore": 4000.0}})
+    )
+    assert [str(d) for d in out["gen_date"]] == ["2026-12-31"]
+    assert out.iloc[0][["wind_mw", "solar_mw"]].tolist() == [21000.0, 1500.0]
+
+
+def test_forecast_keeps_a_zone_that_never_had_offshore_wind():
+    days = {"2026-12-31": {"wind_onshore": 50.0, "solar": 200.0}}
+    out = _wind_solar_forecast(_forecast(days, "IT-NORD"))
+    assert out[["wind_mw", "solar_mw"]].to_numpy().tolist() == [[50.0, 200.0]]
+
+
+def test_forecast_gap_in_one_zone_does_not_touch_another():
+    de = _forecast({"2026-12-31": WHOLE, "2027-01-01": {"wind_offshore": 4000.0}})
+    be = _forecast({"2027-01-01": {"wind_onshore": 900.0, "solar": 50.0}}, "BE")
+    out = _wind_solar_forecast(pd.concat([de, be]))
+    assert sorted(out["zone"] + " " + out["gen_date"].astype(str)) == [
+        "BE 2027-01-01",
+        "DE-LU 2026-12-31",
+    ]
+
+
+def test_forecast_tech_absent_for_over_a_month_is_no_longer_expected():
+    out = _wind_solar_forecast(
+        _forecast({"2026-11-01": WHOLE, "2026-12-15": {"wind_onshore": 10.0, "solar": 5.0}})
+    )
+    assert len(out) == 2
+
+
+def test_nuclear_lag_carries_the_last_reading_past_it(monkeypatch):
+    # The forecast for 2027-01-02 needs French nuclear output, published up to 12-31: it read 0 GW
+    nuc = pd.DataFrame(
+        {
+            "zone": ["DE-LU", "FR", "FR", "BE"],
+            "gen_date": pd.to_datetime(["2023-04-15", "2026-12-30", "2026-12-31", "2026-12-31"]),
+            "nuclear_gw": [2.0, 45.0, 46.0, 2.1],
+        }
+    )
+    monkeypatch.setattr(generation, "_query", lambda conn, sql: nuc)
+    lag = _build_nuclear_lag(None).set_index(["zone", "gen_date"])["nuclear_lag1_gw"]
+    assert lag["FR", pd.Timestamp("2026-12-31")] == 45.0
+    assert lag["FR", pd.Timestamp("2027-01-01")] == 46.0
+    assert lag["FR", pd.Timestamp("2027-01-02")] == 46.0
+    assert lag["BE", pd.Timestamp("2027-01-02")] == 2.1
+    assert lag["FR", pd.Timestamp("2027-01-14")] == 46.0
+    assert pd.isna(lag["FR", pd.Timestamp("2027-01-15")])  # unknown, so the day is left out
+    assert ("DE-LU", pd.Timestamp("2023-04-16")) not in lag.index

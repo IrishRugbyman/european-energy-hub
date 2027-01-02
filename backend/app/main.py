@@ -13,7 +13,7 @@ import threading
 import time as _time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 import pandas as pd
 from analytics import track_record_battery as tb
@@ -697,10 +697,10 @@ def gas_country(cc: str):
         c_date_str = str(lat["gas_day"])
         c_date_obj = date.fromisoformat(c_date_str)
         wgv_twh = _float(lat["working_gas_volume"]) or 1.0
-        nov1 = date(c_date_obj.year, 11, 1)
-        if c_date_obj >= nov1:
-            nov1 = date(c_date_obj.year + 1, 11, 1)
+        nov1 = _pace_date(c_date_obj)
         days_to_t = (nov1 - c_date_obj).days
+        window = _fill_window(c_date_obj)
+        best = _window_best(window).get(cc)
         tail7 = recent_hist.tail(7)
         inj_vals = tail7["injection"].fillna(0) - tail7["withdrawal"].fillna(0)
         c_rate = float(inj_vals.mean()) if not inj_vals.empty else 0.0
@@ -721,7 +721,8 @@ def gas_country(cc: str):
             required_gwh_per_day=round(req_rate, 1) if req_rate is not None else None,
             current_rate_gwh_per_day=round(c_rate, 1),
             days_at_current_rate=round(days_at) if days_at is not None else None,
-            on_track=_pace_on_track(season, pct_gap, req_rate, c_rate),
+            on_track=_pace_on_track(season, pct_gap, req_rate, c_rate, _met_this_year(best, nov1)),
+            **_window_fields(window, best),
             history=[],
         )
 
@@ -794,7 +795,80 @@ def gas_flows_country(cc: str):
     return GasFlowCountryResponse(country=cc, rows=rows)
 
 
+# Regulation (EU) 2017/1938, article 6a, as amended by (EU) 2025/1733: 90% at any point in time
+# between 1 October and 1 December. Each country may deviate by 10 points or more, and sets its own
+# indicative steps for February, May, July and September: there are no EU-wide steps.
 _GAS_FILL_TARGET_PCT = 90.0
+
+
+class WindowBest(NamedTuple):
+    """The fullest day of one country's stores inside a target window."""
+
+    pct: float
+    day: date
+
+
+def _pace_date(day: date) -> date:
+    """The day the pace aims at: the next 1 November.
+
+    Not the legal date. EU stores peaked between 9 October and 13 November in each year from 2016 to
+    2026, so a pace to 1 December would count on a month in which they normally empty.
+    """
+    nov1 = date(day.year, 11, 1)
+    return nov1 if day < nov1 else date(day.year + 1, 11, 1)
+
+
+def _fill_window(day: date) -> tuple[date, date]:
+    """The legal window most recently opened on ``day``: 1 October to 1 December."""
+    year = day.year if day >= date(day.year, 10, 1) else day.year - 1
+    return date(year, 10, 1), date(year, 12, 1)
+
+
+def _window_best(window: tuple[date, date]) -> dict[str, WindowBest]:
+    """Each country's fullest day inside ``window``, and the member states' together as ``EU``.
+
+    The rule binds member states only, and the stored EU series also counts Ukraine (and Britain
+    until 2020): with it, 2022 to 2024 read 80 to 86% when the member states had reached 95 to 99%.
+    """
+    df = db.query(
+        """
+        WITH days AS (
+            SELECT country, gas_day, full_pct FROM storage_history WHERE country <> 'EU'
+            UNION ALL
+            SELECT 'EU', gas_day,
+                   SUM(full_pct * working_gas_volume) / SUM(working_gas_volume)
+            FROM storage_history
+            WHERE country NOT IN ('EU', 'UA', 'GB') AND full_pct IS NOT NULL
+              AND working_gas_volume > 0
+            GROUP BY gas_day
+        )
+        SELECT country, MAX(full_pct) AS pct, ARG_MAX(gas_day, full_pct)::VARCHAR AS day
+        FROM days
+        WHERE gas_day BETWEEN ? AND ? AND full_pct IS NOT NULL
+        GROUP BY country
+        """,
+        list(window),
+    )
+    if df is None or df.empty:
+        return {}
+    return {
+        str(r.country): WindowBest(float(r.pct), date.fromisoformat(str(r.day)))
+        for r in df.itertuples()
+    }
+
+
+def _met_this_year(best: WindowBest | None, pace_date: date) -> bool:
+    """Whether the target the pace aims at is already met: one day at 90% is enough."""
+    return best is not None and best.day.year == pace_date.year and best.pct >= _GAS_FILL_TARGET_PCT
+
+
+def _window_fields(window: tuple[date, date], best: WindowBest | None) -> dict:
+    return {
+        "window_start": window[0].isoformat(),
+        "window_end": window[1].isoformat(),
+        "window_best_pct": round(best.pct, 2) if best else None,
+        "window_best_day": best.day.isoformat() if best else None,
+    }
 
 
 def _storage_season(day: date) -> str:
@@ -803,16 +877,16 @@ def _storage_season(day: date) -> str:
 
 
 def _pace_on_track(
-    season: str, pct_gap: float | None, required: float | None, rate: float
+    season: str, pct_gap: float | None, required: float | None, rate: float, met: bool = False
 ) -> bool | None:
     """Whether the current net rate reaches the target in time; None when there is no verdict.
 
     There is none in the withdrawal season. In the injection season a store that is still
-    emptying is behind.
+    emptying is behind, unless it has already ``met`` the target since 1 October.
     """
     if season == "withdrawal" or pct_gap is None:
         return None
-    if pct_gap <= 0:
+    if met or pct_gap <= 0:
         return True
     return None if required is None else rate >= required
 
@@ -821,8 +895,8 @@ def _pace_on_track(
 def gas_pace_to_target():
     """EU gas storage pace-to-target.
 
-    Returns current fill %, required daily injection rate to reach 90% by Nov 1,
-    current 7-day avg net injection rate, whether on track, and a 90-day history
+    Returns current fill %, required daily injection rate to reach 90% by Nov 1 (when stores
+    usually peak; the law accepts any day from 1 October to 1 December), current 7-day avg net injection rate, whether on track, and a 90-day history
     with 5yr seasonal avg band and projected trajectory to Nov 1.
     """
     # Last 180 days of EU history + fill% seasonal band + injection rate seasonal band
@@ -856,24 +930,9 @@ def gas_pace_to_target():
     current_date_obj = date.fromisoformat(current_date_str)
     wgv_twh = _float(latest["working_gas_volume"]) or 1.0
 
-    # Interim EU storage targets (Regulation EU 2022/1369)
-    yr = current_date_obj.year
-    _INTERIM_TARGETS = [
-        (date(yr, 8, 1), 62.5),
-        (date(yr, 9, 1), 75.0),
-        (date(yr, 10, 1), 83.3),
-        (date(yr, 11, 1), 90.0),
-    ]
-    # Find the next upcoming interim target after today
-    next_interim = next(
-        ((d, p) for d, p in _INTERIM_TARGETS if d > current_date_obj),
-        None,
-    )
-
-    # Target date: Nov 1 this year (or next if already past)
-    nov1 = date(current_date_obj.year, 11, 1)
-    if current_date_obj >= nov1:
-        nov1 = date(current_date_obj.year + 1, 11, 1)
+    nov1 = _pace_date(current_date_obj)
+    window = _fill_window(current_date_obj)
+    best = _window_best(window).get("EU")
     days_to_target = (nov1 - current_date_obj).days
 
     # 7-day avg net injection (GWh/day)
@@ -887,7 +946,9 @@ def gas_pace_to_target():
     required_rate = required_total_gwh / days_to_target if days_to_target > 0 else None
     days_at_current = required_total_gwh / current_rate if current_rate > 0 else None
     season = _storage_season(current_date_obj)
-    on_track = _pace_on_track(season, pct_gap, required_rate, current_rate)
+    on_track = _pace_on_track(
+        season, pct_gap, required_rate, current_rate, _met_this_year(best, nov1)
+    )
 
     # Build history list (actual fill + seasonal avg5 + injection rate + seasonal band)
     history: list[GasPacePoint] = []
@@ -924,20 +985,6 @@ def gas_pace_to_target():
             )
         )
 
-    # Pace to next interim target
-    next_interim_date_str: str | None = None
-    next_interim_pct_val: float | None = None
-    next_interim_req: float | None = None
-    if next_interim is not None:
-        ni_date, ni_pct = next_interim
-        ni_days = (ni_date - current_date_obj).days
-        ni_gap = ni_pct - current_pct
-        if ni_days > 0 and ni_gap > 0:
-            ni_gwh_needed = (ni_gap / 100) * wgv_twh * 1000
-            next_interim_req = round(ni_gwh_needed / ni_days, 1)
-        next_interim_date_str = ni_date.isoformat()
-        next_interim_pct_val = ni_pct
-
     # Seasonal net flow for today's DOY (5yr band)
     current_doy = current_date_obj.timetuple().tm_yday
     inj_seas = db.query(
@@ -967,9 +1014,7 @@ def gas_pace_to_target():
         seasonal_inj_avg_gwh_d=round(seasonal_inj_avg, 1) if seasonal_inj_avg is not None else None,
         seasonal_inj_p25_gwh_d=round(seasonal_inj_p25, 1) if seasonal_inj_p25 is not None else None,
         seasonal_inj_p75_gwh_d=round(seasonal_inj_p75, 1) if seasonal_inj_p75 is not None else None,
-        next_interim_date=next_interim_date_str,
-        next_interim_pct=next_interim_pct_val,
-        next_interim_required_gwh_d=next_interim_req,
+        **_window_fields(window, best),
         history=history,
     )
 
@@ -1011,9 +1056,8 @@ def gas_pace_countries():
     # Determine target date using the most common gas_day
     sample_date_str = str(latest_df.iloc[0]["gas_day"])
     sample_date_obj = date.fromisoformat(sample_date_str)
-    nov1 = date(sample_date_obj.year, 11, 1)
-    if sample_date_obj >= nov1:
-        nov1 = date(sample_date_obj.year + 1, 11, 1)
+    nov1 = _pace_date(sample_date_obj)
+    window_best = _window_best(_fill_window(sample_date_obj))
     days_to_t = max(1, (nov1 - sample_date_obj).days)
     season = _storage_season(sample_date_obj)
 
@@ -1027,7 +1071,9 @@ def gas_pace_countries():
         req_rate: float | None = None
         if pct_gap is not None and pct_gap > 0:
             req_rate = (pct_gap / 100) * wgv_twh * 1000 / days_to_t
-        on_track = _pace_on_track(season, pct_gap, req_rate, c_rate)
+        on_track = _pace_on_track(
+            season, pct_gap, req_rate, c_rate, _met_this_year(window_best.get(cc), nov1)
+        )
         rows.append(
             CountryPaceRow(
                 country=cc,

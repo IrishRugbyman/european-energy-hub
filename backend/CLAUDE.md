@@ -106,6 +106,7 @@ value must stay under the unit's `TimeoutStartSec=3600` or it can never fire.
 lane; `INGEST_FETCHERS` is all of them. Each lane has the whole time budget (`INGEST_BUDGET_S`), and what
 does not fit is skipped. A lane is one service, so a slow one delays only itself: put a new fetcher in the
 lane of its server, or in `_OTHER`. No more than two ENTSO-E lanes, each asks for 8 series at once.
+Options of a fetcher that is not run bare go in `INGEST_ARGS`.
 
 **Rebuild.** The track record and the generation tables, its two longest steps, are built in processes of
 their own while the rest runs; `rebuild()` collects them where they used to run.

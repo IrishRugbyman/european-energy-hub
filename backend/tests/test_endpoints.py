@@ -750,18 +750,8 @@ def test_gas_pace_has_seasonal_norm(client):
     data = r.json()
     eu = data["eu"]
     assert "seasonal_inj_avg_gwh_d" in eu
-    assert "next_interim_date" in eu
-    assert "next_interim_pct" in eu
-
-
-def test_gas_pace_interim_target_values(client):
-    r = client.get("/api/gas/pace")
-    assert r.status_code == 200
-    eu = r.json()["eu"]
-    if eu["next_interim_pct"] is not None:
-        assert eu["next_interim_pct"] in (62.5, 75.0, 83.3, 90.0)
-    if eu["next_interim_date"] is not None:
-        assert eu["next_interim_date"][:4].isdigit()
+    assert (eu["window_start"][5:], eu["window_end"][5:]) == ("10-01", "12-01")
+    assert eu["window_start"] <= eu["current_date"]
 
 
 def test_gas_country_compare(client):

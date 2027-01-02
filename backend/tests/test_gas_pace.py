@@ -4,11 +4,21 @@ from __future__ import annotations
 
 from datetime import date
 
+import duckdb
 import pandas as pd
 import pytest
 from analytics.gas import _build_injection_seasonal
 from analytics.heat_risk import _alert
-from app.main import _pace_on_track, _storage_season
+from app import main
+from app.main import (
+    WindowBest,
+    _fill_window,
+    _met_this_year,
+    _pace_date,
+    _pace_on_track,
+    _storage_season,
+    _window_best,
+)
 
 
 @pytest.mark.parametrize(
@@ -37,6 +47,87 @@ def test_storage_season_boundaries(day, season):
 )
 def test_pace_on_track(season, gap, required, rate, expected):
     assert _pace_on_track(season, gap, required, rate) is expected
+
+
+def test_pace_on_track_in_october_once_the_target_was_met():
+    # 89.5% on 20 October after 90.2% on the 8th: the rule asks for one day, and it has had it
+    assert _pace_on_track("injection", 0.5, 40.0, -50.0) is False
+    assert _pace_on_track("injection", 0.5, 40.0, -50.0, met=True) is True
+
+
+@pytest.mark.parametrize(
+    ("day", "pace", "window_year"),
+    [
+        (date(2026, 9, 30), date(2026, 11, 1), 2025),
+        (date(2026, 10, 1), date(2026, 11, 1), 2026),
+        (date(2026, 11, 1), date(2027, 11, 1), 2026),
+        (date(2027, 1, 2), date(2027, 11, 1), 2026),
+    ],
+)
+def test_pace_date_and_legal_window(day, pace, window_year):
+    assert _pace_date(day) == pace
+    assert _fill_window(day) == (date(window_year, 10, 1), date(window_year, 12, 1))
+
+
+@pytest.mark.parametrize(
+    ("best", "met"),
+    [
+        (WindowBest(90.0, date(2026, 10, 8)), True),
+        (WindowBest(89.9, date(2026, 10, 8)), False),
+        (
+            WindowBest(95.3, date(2025, 10, 21)),
+            False,
+        ),  # last year's success says nothing of this one
+        (None, False),
+    ],
+)
+def test_target_met_only_by_a_day_of_the_same_year(best, met):
+    assert _met_this_year(best, date(2026, 11, 1)) is met
+
+
+def _store(monkeypatch, rows):
+    con = duckdb.connect()
+    con.execute(
+        "CREATE TABLE storage_history "
+        "(country VARCHAR, gas_day DATE, full_pct REAL, working_gas_volume REAL)"
+    )
+    con.executemany("INSERT INTO storage_history VALUES (?, ?, ?, ?)", rows)
+    monkeypatch.setattr(main.db, "query", lambda sql, params=None: con.execute(sql, params).df())
+
+
+WINDOW = (date(2026, 10, 1), date(2026, 12, 1))
+
+
+def test_window_best_ignores_days_outside_the_window(monkeypatch):
+    _store(
+        monkeypatch,
+        [
+            ("FR", "2026-09-30", 99.0, 100.0),
+            ("FR", "2026-10-01", 74.0, 100.0),
+            ("FR", "2026-10-27", 75.0, 100.0),
+            ("FR", "2026-12-02", 98.0, 100.0),
+            ("DK", "2026-12-01", 91.0, 1.0),
+        ],
+    )
+    best = _window_best(WINDOW)
+    assert best["FR"] == WindowBest(75.0, date(2026, 10, 27))
+    assert best["DK"] == WindowBest(91.0, date(2026, 12, 1))
+
+
+def test_window_best_counts_member_states_alone_as_the_eu(monkeypatch):
+    # Members: (90 * 300 + 70 * 100) / 400 = 85. Ukraine's half-empty stores are not under the rule,
+    # nor is the stored EU row, which counts them
+    _store(
+        monkeypatch,
+        [
+            ("DE", "2026-10-27", 90.0, 300.0),
+            ("FR", "2026-10-27", 70.0, 100.0),
+            ("UA", "2026-10-27", 30.0, 400.0),
+            ("GB", "2026-10-27", 10.0, 50.0),
+            ("EU", "2026-10-27", 57.0, 850.0),
+        ],
+    )
+    assert _window_best(WINDOW)["EU"] == WindowBest(85.0, date(2026, 10, 27))
 
 
 def test_injection_seasonal_is_net_of_withdrawal():
