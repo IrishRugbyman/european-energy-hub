@@ -13,6 +13,7 @@ from analytics.generation import (
     _build_generation_latest_from_daily,
     _build_nuclear_lag,
     _judge_rows,
+    _long_gap_starts,
     _pivot_and_merge_wind,
     _wind_solar_forecast,
 )
@@ -84,6 +85,36 @@ def test_pivot_plant_off_for_more_than_three_days_is_zero():
     wide = _pivot_and_merge_wind(_long({"gas": [9000.0] * HOURS, "coal": coal}), "ts")
     assert (wide["coal"].iloc[-80:] == 0.0).all()
     assert wide["total_mw"].iloc[-1] == 9000.0
+
+
+@pytest.mark.parametrize("tech", ["wind_onshore", "solar"])
+def test_pivot_wind_or_solar_missing_for_twelve_days_stays_unknown_until_it_returns(tech):
+    """DE-LU from 27 Dec 2026: past three days, then past the week looked back on, it read 0 MW."""
+    out = 24 * 12
+    values = [5000.0] * HOURS + [None] * out + [4000.0] * 24
+    wide = _pivot_and_merge_wind(_long({"gas": [9000.0] * len(values), tech: values}), "ts")
+    fuel = tech.split("_")[0]
+    assert wide[fuel].iloc[HOURS : HOURS + out].isna().all()
+    assert wide["total_mw"].iloc[HOURS : HOURS + out].isna().all()
+    assert (wide[fuel].iloc[-24:] == 4000.0).all()
+    assert wide[fuel].iloc[:HOURS].notna().all()
+
+
+def test_pivot_wind_gone_for_days_after_a_few_missing_rows_is_unknown():
+    """XK, 19 Oct 2021: rows in 94.6% of the hours of the week before, then none for a month."""
+    wind = [60.0 if h % 15 else None for h in range(HOURS)] + [None] * 24 * 12
+    wide = _pivot_and_merge_wind(_long({"gas": [900.0] * len(wind), "wind_onshore": wind}), "ts")
+    assert wide["wind"].iloc[HOURS:].isna().all()
+
+
+@pytest.mark.parametrize(("zone", "unknown"), [("XK", False), ("RS", True)])
+def test_pivot_zone_that_stopped_reporting_wind_for_good_is_zero(zone, unknown):
+    wind = [60.0] * HOURS + [None] * 24 * 12
+    start = pd.Timestamp("2023-03-28 12:00") - pd.Timedelta(hours=HOURS)
+    long = _long({"coal": [700.0] * len(wind), "wind_onshore": wind}, zone=zone, start=start)
+    wide = _pivot_and_merge_wind(long, "ts")
+    assert pd.isna(wide["wind"].iloc[-1]) == unknown
+    assert pd.isna(wide["total_mw"].iloc[-1]) == unknown
 
 
 def test_pivot_output_that_ramped_down_first_is_zero():
@@ -274,6 +305,14 @@ def test_judge_daily_gap_looks_at_the_output_just_before_it(last_mw, unknown):
     assert _judge_rows(Gap("DE-LU", "wind_onshore", day, day, 19000.0), rows) is unknown
 
 
+@pytest.mark.parametrize(("days", "unknown"), [(2, False), (5, True)])
+def test_judge_daily_wind_hole_of_days_is_unknown_even_after_a_calm_hour(days, unknown):
+    first = pd.Timestamp("2026-12-27")
+    last = first + pd.Timedelta(days=days - 1)
+    rows = _rows("2026-12-25 23:00", [20000.0] * 23 + [150.0])  # a calm last hour before the day
+    assert _judge_rows(Gap("DE-LU", "wind_onshore", first, last, 19000.0), rows) is unknown
+
+
 @pytest.mark.parametrize("day", ["2026-03-29", "2026-10-25", "2026-12-27"])
 def test_judge_daily_solar_gap_over_midday_is_unknown_also_when_clocks_change(day):
     first = pd.Timestamp(day)
@@ -285,6 +324,24 @@ def test_judge_daily_solar_gap_after_dark_is_zero():
     first = pd.Timestamp("2026-12-27")
     rows = _rows("2026-12-26 23:00", [100.0] * 15)  # until 14:00 CET, then nothing
     assert _judge_rows(Gap("DE-LU", "solar", first, first, 1400.0), rows) is False
+
+
+def test_long_gap_starts_reads_back_to_a_week_before_the_last_known_day():
+    """The hourly table opens inside DE-LU's gap; FR's ended before, NL's began after."""
+    days = pd.date_range("2026-12-20", "2027-01-20").strftime("%Y-%m-%d")
+    wind = {
+        "DE-LU": [None if d >= "2026-12-28" else 1.0 for d in days],
+        "FR": [None if "2026-12-28" <= d <= "2027-01-05" else 1.0 for d in days],
+        "NL": [None if d >= "2027-01-12" else 1.0 for d in days],
+    }
+    daily = pd.concat(
+        [
+            pd.DataFrame({"zone": z, "gen_date": days, "wind": w, "solar": 1.0})
+            for z, w in wind.items()
+        ]
+    ).reset_index(drop=True)
+    starts = _long_gap_starts(daily, pd.Timestamp("2027-01-10 14:00"))
+    assert starts == {"DE-LU": pd.Timestamp("2026-12-20")}
 
 
 def test_latest_is_the_last_complete_day():

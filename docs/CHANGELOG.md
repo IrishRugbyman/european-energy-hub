@@ -1,5 +1,22 @@
 # Energy Hub Changelog
 
+## 2027-01-02 - Wind and solar missing for more than three days are missing, not 0
+
+- ENTSO-E has published no German wind or solar since 27 December 2026, 19:00. The rule of 29 December (below) called a hole unknown for three
+  days, then 0 MW: Germany read 19% renewable and 522 gCO2/kWh on 1 January. Its last complete day is 27 December: 75% and 134.
+- A whole zone's wind and sun do not stop for days: their holes now stay unknown until the next row, whatever their length. The other fuels
+  keep the three days (a plant can be off). Wind gone for days also counts when it had rows in only half the hours before. Exception by name:
+  Kosovo, which stopped reporting wind for good on 28 March 2023 (`_STOPPED_REPORTING`).
+- The hourly table read 17 days, so the hole would have filled it around 13 January and turned back into zeros: a zone with an open gap is now
+  read from a week before its last known day.
+- EU sums: the 48-hour stack sizes a zone on its history and not on the same 10 days, so it cannot show Europe without German wind; once the
+  hole fills those 10 days (6 January) it is hidden until Germany is back. The EU capacity factors leave out the capacity of an unknown fuel,
+  and the panel of capacity factors by zone carries its date. Carbon intensity and renewable share of Europe end on 27 December.
+- The "older data" notice counts days with a known total only, so Germany is named there once it is more than 7 days late.
+- Checked on all zones since 2021: 338 daily values and 1,000 quarter-hours go from a number to unknown, none to another number. Besides
+  Germany: Ireland, North Macedonia, Serbia, Kosovo (wind), Switzerland, Estonia (solar). On /spreads one thing moves, the hindsight
+  comparison for DE-LU: Sharpe with realised weather 2.20 (was 2.04) nonlinear, 2.82 (was 2.64) linear, its premium 1.17 (was 1.01).
+
 ## 2027-01-02 - The German imbalance price, half an hour old (Phase 94)
 
 - `/imbalance` opens with "Price now, estimated": the four TSOs' own estimate of the reBAP, out about 20 minutes after each quarter-hour, with

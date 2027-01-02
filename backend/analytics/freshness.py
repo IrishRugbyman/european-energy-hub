@@ -75,9 +75,17 @@ _POWER = Source("power_prices", "Power prices", "power_daily", "price_date", 2, 
 _FLOWS = Source("power_flows", "Cross-border flows", "borders_daily", "price_date", 5)
 _NTC = Source("ntc", "Interconnector capacity", "congestion_daily", "price_date", 4)
 _HYDRO = Source("hydro", "Hydro reservoirs", "hydro_reservoir_latest", "week_date", 24, "country")
-# Most zones publish within the day; IE-SEM and NO-5 run 5-6 days behind.
+# Most zones publish within the day; IE-SEM and NO-5 run 5-6 days behind. A day without one of the
+# zone's main fuels does not count: Germany went on without wind or solar from 28 December 2026.
 _GENERATION = Source(
-    "generation", "Generation", "generation_daily", "gen_date", 3, "zone", zone_lag_days=7
+    "generation",
+    "Generation",
+    "generation_daily",
+    "gen_date",
+    3,
+    "zone",
+    where="total_mw IS NOT NULL",
+    zone_lag_days=7,
 )
 _SPREAD_POWER = Source(
     "spread_power",

@@ -59,7 +59,7 @@ RENEWABLE_COLS = ("solar", "wind", "hydro")
 def build_generation_tables() -> dict[str, pd.DataFrame]:
     """Return all generation DataFrames ready for energy_hub.duckdb."""
     daily = _build_generation_daily()
-    hourly_recent = _build_generation_hourly_recent()
+    hourly_recent = _build_generation_hourly_recent(daily)
     latest = _build_generation_latest_from_daily(daily)
     capacity_factors = _build_capacity_factors(daily)
     forecast_daily = _build_generation_forecast_daily(daily)
@@ -283,6 +283,13 @@ _LOOKBACK = pd.Timedelta(days=7)
 _STEADY_SHARE = 0.95  # share of the time slots before the gap that had a row (not for solar)
 _RUNNING = 0.25  # last value before the gap, as a share of the week before
 _MAX_GAP = pd.Timedelta(days=3)  # longer than any publication delay: the plant is off
+# A whole zone's wind and sun never stop for days, so their holes have no such limit and last until
+# the next row: ENTSO-E had no German wind or solar from 27 December 2026 on, for five days at least.
+_WIND = ("wind_onshore", "wind_offshore")
+_WEATHER = (*_WIND, "solar")
+# Zones that stopped reporting a fuel for good, from the day given: named here rather than guessed
+# from a delay, which would turn a long outage back into zeros. Kosovo reports coal alone.
+_STOPPED_REPORTING = {("XK", "wind_onshore"): pd.Timestamp("2023-03-28")}
 _MIN_DAY_SHARE = 0.75  # of its usual slots, what a day needs for a daily average, as for prices
 _DAYLIGHT = 0.02  # a solar hole that held more of the day before than this is not a night
 _MIN_WEIGHT = 0.01  # a fuel below 1% of the zone's output is not worth hiding the total for
@@ -319,14 +326,23 @@ def _find_gaps(zone: str, mw: pd.DataFrame, share: pd.DataFrame) -> list[Gap]:
         short = share[tech] < _MIN_DAY_SHARE * before_share[tech]
         if tech == "solar":  # which hours are missing decides, so a zone with night rows is asked
             short |= (share[tech] < _STEADY_SHARE) & (before_share[tech] >= _STEADY_SHARE)
+        if (
+            tech in _WEATHER
+        ):  # after a week the lookback is empty too: the hole goes on all the same
+            asked = short | (share[tech] > 0)
+            short = short.astype(float).where(asked).ffill().fillna(0.0).astype(bool)
         run = (short != short.shift()).cumsum()
         for _, hole in short[short].groupby(run[short]):
             first, last = hole.index[0], hole.index[-1]
             always = bool(before_share.at[first, tech] >= _STEADY_SHARE)
+            long = last - first + slot > _MAX_GAP
+            # Wind gone for days is unknown also where a few rows were missing before it
+            mostly = tech in _WIND and long and before_share.at[first, tech] >= 0.5
             if (
-                (always or tech == "solar")
+                (always or mostly or tech == "solar")
                 and weight.at[first, tech] >= _MIN_WEIGHT
-                and last - first + slot <= _MAX_GAP
+                and (tech in _WEATHER or not long)
+                and first < _STOPPED_REPORTING.get((zone, tech), pd.Timestamp.max)
             ):
                 usual = before_mw.at[first, tech]
                 if tech == "solar" and slot >= pd.Timedelta(days=1):
@@ -365,6 +381,8 @@ def _is_unpublished(
     if gap.tech == "solar":
         noon = start.normalize() + pd.Timedelta(hours=11)
         return start <= noon <= end or start <= noon + pd.Timedelta(days=1) <= end
+    if gap.tech in _WIND and end - start > _MAX_GAP:
+        return True
     return before_mw is None or before_mw >= _RUNNING * gap.usual_mw
 
 
@@ -541,7 +559,28 @@ def _build_generation_daily() -> pd.DataFrame:
     return wide[[c for c in cols if c in wide.columns]].copy()
 
 
-def _build_generation_hourly_recent() -> pd.DataFrame:
+def _long_gap_starts(daily: pd.DataFrame, window_from: pd.Timestamp) -> dict[str, pd.Timestamp]:
+    """Zones whose wind or solar is unknown when the hourly window opens, and where to read from.
+
+    Inside the window alone such a fuel looks like one the zone never reported, hence 0 MW. Reading
+    from a week before its last known day shows the gap for what it is.
+    """
+    if daily.empty:
+        return {}
+    days = pd.to_datetime(daily["gen_date"])
+    known = daily["wind"].notna() & daily["solar"].notna()
+    before = days <= window_from
+    newest = days[before].groupby(daily["zone"]).max()
+    last_known = days[before & known].groupby(daily["zone"]).max().reindex(newest.index)
+    gap = last_known[last_known < newest]
+    return {zone: day - _LOOKBACK for zone, day in gap.items()}
+
+
+def _build_generation_hourly_recent(daily: pd.DataFrame) -> pd.DataFrame:
+    # A week more than is kept: a gap is judged on the seven days before it.
+    keep_from = pd.Timestamp.now(tz="UTC").tz_localize(None) - pd.Timedelta(days=10)
+    read_from = keep_from - _LOOKBACK
+    gaps = _long_gap_starts(daily, keep_from)
     try:
         conn = get_read_conn()
         df = _query(
@@ -549,18 +588,27 @@ def _build_generation_hourly_recent() -> pd.DataFrame:
             """
             SELECT zone, ts, tech, mw
             FROM power_generation_actual
-            WHERE ts >= NOW() - INTERVAL '17 days'
+            WHERE ts >= %s
+            UNION ALL
+            SELECT a.zone, a.ts, a.tech, a.mw
+            FROM UNNEST(%s::text[], %s::timestamp[]) AS g(zone, since)
+            JOIN power_generation_actual a
+              ON a.zone = g.zone AND a.ts >= g.since AND a.ts < %s
             ORDER BY zone, ts, tech
             """,
+            [
+                read_from.to_pydatetime(),
+                list(gaps),
+                [min(t, read_from).to_pydatetime() for t in gaps.values()],
+                read_from.to_pydatetime(),
+            ],
         )
         conn.close()
     except Exception:
         logger.exception("_build_generation_hourly_recent failed")
         return _empty_hourly()
 
-    # A week more than is kept: a gap is judged on the seven days before it.
-    keep_from = pd.Timestamp.now(tz="UTC").tz_localize(None) - pd.Timedelta(days=10)
-    gb = load_generation_long(since=keep_from - _LOOKBACK)
+    gb = load_generation_long(since=read_from)
     if not gb.empty:
         df = pd.concat([df, gb], ignore_index=True) if not df.empty else gb
 

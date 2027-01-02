@@ -4937,7 +4937,9 @@ _CF_LATEST_CTE = """
         SELECT MAX(gen_date) AS d FROM (
             SELECT gen_date, mw, MAX(mw) OVER () AS full_mw FROM (
                 SELECT gen_date,
-                       SUM(COALESCE(wind_installed_mw, 0) + COALESCE(solar_installed_mw, 0)) AS mw
+                       SUM(CASE WHEN wind_mw IS NULL THEN 0 ELSE COALESCE(wind_installed_mw, 0) END
+                           + CASE WHEN solar_mw IS NULL THEN 0
+                                  ELSE COALESCE(solar_installed_mw, 0) END) AS mw
                 FROM capacity_factors_daily
                 WHERE gen_date >= (SELECT MAX(gen_date) FROM capacity_factors_daily)
                                   - INTERVAL 30 DAYS
@@ -4955,8 +4957,8 @@ def generation_eu_cf_latest():
         WITH {_CF_LATEST_CTE}
         SELECT
             gen_date::VARCHAR AS gen_date,
-            SUM(wind_mw) / NULLIF(SUM(wind_installed_mw), 0)  AS wind_cf,
-            SUM(solar_mw) / NULLIF(SUM(solar_installed_mw), 0) AS solar_cf,
+            SUM(wind_mw) / NULLIF(SUM(wind_installed_mw) FILTER (WHERE wind_mw IS NOT NULL), 0) AS wind_cf,
+            SUM(solar_mw) / NULLIF(SUM(solar_installed_mw) FILTER (WHERE solar_mw IS NOT NULL), 0) AS solar_cf,
             SUM(wind_installed_mw) / 1e3  AS wind_installed_gw,
             SUM(solar_installed_mw) / 1e3 AS solar_installed_gw
         FROM capacity_factors_daily, latest
@@ -4987,8 +4989,8 @@ def generation_eu_cf_latest():
         WITH daily_eu AS (
             SELECT
                 gen_date,
-                SUM(wind_mw) / NULLIF(SUM(wind_installed_mw), 0)  AS wind_cf,
-                SUM(solar_mw) / NULLIF(SUM(solar_installed_mw), 0) AS solar_cf
+                SUM(wind_mw) / NULLIF(SUM(wind_installed_mw) FILTER (WHERE wind_mw IS NOT NULL), 0) AS wind_cf,
+                SUM(solar_mw) / NULLIF(SUM(solar_installed_mw) FILTER (WHERE solar_mw IS NOT NULL), 0) AS solar_cf
             FROM capacity_factors_daily
             WHERE wind_installed_mw > 0
               AND YEAR(gen_date) >= 2021
@@ -5009,8 +5011,8 @@ def generation_eu_cf_latest():
         WITH daily_eu AS (
             SELECT
                 gen_date,
-                SUM(wind_mw) / NULLIF(SUM(wind_installed_mw), 0)  AS wind_cf,
-                SUM(solar_mw) / NULLIF(SUM(solar_installed_mw), 0) AS solar_cf
+                SUM(wind_mw) / NULLIF(SUM(wind_installed_mw) FILTER (WHERE wind_mw IS NOT NULL), 0) AS wind_cf,
+                SUM(solar_mw) / NULLIF(SUM(solar_installed_mw) FILTER (WHERE solar_mw IS NOT NULL), 0) AS solar_cf
             FROM capacity_factors_daily
             WHERE wind_installed_mw > 0
               AND YEAR(gen_date) >= 2021
@@ -5438,12 +5440,13 @@ def generation_eu_hourly():
             FROM generation_hourly_recent
             GROUP BY zone, DATE_TRUNC('hour', ts AT TIME ZONE 'UTC')
         ),
+        usual AS (
+            SELECT zone, AVG(total_mw) AS usual_mw FROM generation_daily GROUP BY zone
+        ),
         totals AS (
-            SELECT *,
-                   wind + solar + hydro + nuclear + gas + coal + biomass + other AS total,
-                   AVG(wind + solar + hydro + nuclear + gas + coal + biomass + other)
-                       OVER (PARTITION BY zone) AS usual_mw
-            FROM hourly_zone
+            SELECT h.*, usual_mw,
+                   wind + solar + hydro + nuclear + gas + coal + biomass + other AS total
+            FROM hourly_zone h LEFT JOIN usual USING (zone)
         ),
         complete AS (
             SELECT hour_utc

@@ -84,3 +84,39 @@ def test_nuclear_latest_takes_the_last_known_day(eu_client):
     db.query(f"UPDATE generation_daily SET nuclear = NULL WHERE gen_date = '{days[2]}'")
     row = client.get("/api/generation/nuclear-tracker").json()["country_latest"][0]
     assert (row["gen_date"], row["nuclear_mw"]) == (days[1], 900.0)
+
+
+def test_eu_hourly_large_zone_unknown_all_along_shows_nothing_rather_than_europe_without_it(
+    eu_client,
+):
+    client, _ = eu_client
+    from app.main import db
+
+    db.query("UPDATE generation_hourly_recent SET wind = NULL WHERE zone = 'DE-LU'")
+    assert client.get("/api/generation/eu/hourly").json()["rows"] == []
+
+
+def test_eu_capacity_factor_leaves_out_the_capacity_of_an_unknown_fuel(client, monkeypatch):
+    """A small zone without solar that day: its solar capacity does not dilute the others'."""
+    con = duckdb.connect()
+    con.execute(
+        "CREATE TABLE capacity_factors_daily (zone VARCHAR, gen_date DATE, wind_cf REAL, "
+        "solar_cf REAL, wind_mw REAL, solar_mw REAL, wind_installed_mw REAL, solar_installed_mw REAL)"
+    )
+    day = date.today() - timedelta(days=1)
+    for d in (day - timedelta(days=1), day):
+        con.execute(
+            "INSERT INTO capacity_factors_daily VALUES ('FR', ?, .3, .1, 300, 100, 1000, 1000)", [d]
+        )
+        solar = (0.1, 10.0) if d < day else (None, None)
+        con.execute(
+            "INSERT INTO capacity_factors_daily VALUES ('EE', ?, .3, ?, 30, ?, 100, 100)",
+            [d, *solar],
+        )
+    monkeypatch.setattr(
+        "app.main.db.query", lambda sql, params=None: con.cursor().execute(sql, params or []).df()
+    )
+    body = client.get("/api/generation/eu/cf-latest").json()
+    assert body["gen_date"] == str(day)
+    assert body["wind_cf"] == 30.0
+    assert body["solar_cf"] == 10.0

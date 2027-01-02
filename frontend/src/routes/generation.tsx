@@ -663,7 +663,7 @@ const ZONE_LABELS: Record<string, string> = {
   'SE-2': 'Sweden NC', 'SE-3': 'Sweden SC', 'SE-4': 'Sweden S', 'SI': 'Slovenia', 'SK': 'Slovakia',
 }
 
-function ZoneCfChart({ rows }: { rows: ZoneCfRow[] }) {
+function ZoneCfChart({ rows, day }: { rows: ZoneCfRow[]; day: string | null }) {
   const [mode, setMode] = useState<'wind' | 'solar'>('wind')
 
   const chartData = useMemo(() => {
@@ -686,7 +686,7 @@ function ZoneCfChart({ rows }: { rows: ZoneCfRow[] }) {
   return (
     <div className="bg-card border border-border rounded-lg p-4 mb-4">
       <div className="flex items-center gap-3 mb-3">
-        <h2 className="text-sm font-semibold text-foreground">Zone Capacity Factors - Latest Day (%)</h2>
+        <h2 className="text-sm font-semibold text-foreground">Zone Capacity Factors - {day ? day.slice(0, 10) : 'Latest Day'} (%)</h2>
         <div className="flex gap-1 ml-auto">
           {(['wind', 'solar'] as const).map((m) => (
             <button
@@ -700,7 +700,7 @@ function ZoneCfChart({ rows }: { rows: ZoneCfRow[] }) {
         </div>
       </div>
       <p className="text-xs text-muted-foreground mb-2">
-        Actual generation / installed capacity. Zones with &lt;500 MW installed excluded.
+        Actual generation / installed capacity, on the last day published for 90% of Europe's wind and solar. Zones with &lt;500 MW installed excluded.
       </p>
       <ResponsiveContainer width="100%" height={Math.max(chartData.length * 18, 160)}>
         <BarChart data={chartData} layout="vertical" margin={{ top: 2, right: 40, bottom: 2, left: 64 }}>
@@ -2168,7 +2168,7 @@ function GenerationTrends() {
       <div id="gen-zone-profile">
         {(duckCurveData?.rows.length ?? 0) > 0 && <EuDuckCurveChart rows={duckCurveData!.rows} />}
         {(hourlyProfilesData?.rows.length ?? 0) > 0 && <ZoneHourlyComparisonChart rows={hourlyProfilesData!.rows} />}
-        {(zoneCfData?.rows.length ?? 0) > 0 && <ZoneCfChart rows={zoneCfData!.rows} />}
+        {(zoneCfData?.rows.length ?? 0) > 0 && <ZoneCfChart rows={zoneCfData!.rows} day={zoneCfData!.gen_date} />}
       </div>
 
       <div id="gen-market">
