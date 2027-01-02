@@ -73,6 +73,9 @@ FastAPI + DuckDB + uv venv. Nginx + certbot TLS. Cloudflare proxy.
   GBP at the ECB fixing; generation mix from NESO. Reshaped into the ENTSO-E long formats by
   `analytics/gb.py` and capped at the ENTSO-E zones' last day so the map compares one day.
 - Forecast desk (`~/quant/forecast-desk`): the `forecast_ledger` (live, insert-only) and `forecast_backtest` tables in `market_data`, read through the market-data loaders by `analytics/track_record.py` for /track-record. No new fetcher. Live rows and the stored backtest are shown side by side, labelled, never mixed. Its US gas storage forecast (tab `?desk=gas`, weekly) has its own module, `analytics/track_record_gas.py`, and tables. The hub's own calls (tab `?desk=calls`, project `energy` on the same ledger) are issued by the refresh itself: `analytics/hub_calls.py`, `analytics/imbalance_calls.py` and `analytics/heat_calls.py`, `docs/PREREG-hub-calls*.md`.
+- EnergyBench (energybench.live, CC BY 4.0, credit required) - some 40 outside models' live day-ahead price forecasts, compared with
+  the desk's on /track-record by `analytics/track_record_yardstick.py`. Scored on our auction price, never on EnergyBench's "actual",
+  which for DE-LU is another auction on some days.
 - Netztransparenz (netztransparenz.de) - German reBAP imbalance prices (/imbalance), via the
   four TSOs' Daten-API (fetcher `rebap-de`). Not SMARD: the earlier SMARD module-4169 series was
   the DE/LU day-ahead price mislabelled as reBAP and has been purged. See the post-mortem in

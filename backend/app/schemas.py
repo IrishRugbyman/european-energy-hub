@@ -2916,6 +2916,26 @@ class ReserveRecordResponse(BaseModel):
     backtest_run_id: str | None
 
 
+class YardstickRow(BaseModel):
+    desk_model: str
+    model: str  # as EnergyBench names it
+    n_days: int  # delivery days both forecast live
+    first_day: str
+    last_day: str
+    desk_mae: float  # EUR/MWh, hourly prices, on those days
+    mae: float
+    days_closer: int  # days on which the desk's error was the lower one
+    p_holm: float | None  # None below min_paired_days; adjusted for all models of this desk model
+
+
+class YardstickResponse(BaseModel):
+    built_at: str | None
+    build_error: str | None
+    min_paired_days: int
+    desk_models: list[str]  # with at least one row, headline first
+    rows: list[YardstickRow]  # per desk model, the best EnergyBench model against it first
+
+
 class GasRecordResponse(BaseModel):
     built_at: str | None
     build_error: str | None

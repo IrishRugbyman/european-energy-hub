@@ -69,6 +69,8 @@ from analytics.track_record_gas import TABLE_SCHEMAS as GAS_RECORD_SCHEMAS
 from analytics.track_record_gas import build_gas_record_tables
 from analytics.track_record_reserve import TABLE_SCHEMAS as RESERVE_RECORD_SCHEMAS
 from analytics.track_record_reserve import build_reserve_record_tables
+from analytics.track_record_yardstick import TABLE_SCHEMAS as YARDSTICK_SCHEMAS
+from analytics.track_record_yardstick import build_yardstick_tables
 from analytics.us_gas import build_us_storage_tables
 from analytics.us_plants import build_us_plants_table
 from analytics.us_power import build_us_power_tables
@@ -116,6 +118,8 @@ _OTHER = [
     # goes stale while the reBAP columns next to it keep updating.
     "nrv-saldo-de",
     "worldmonitor",
+    # Out by 11:45 Brussels, for /track-record's comparison with outside models.
+    "energybench",
 ]
 # ENTSO-E answers in 15-20 s whatever the load and allows 400 requests a minute. Each fetcher asks for 8
 # series at once, so two lanes make at most 16, some 60 a minute.
@@ -331,6 +335,13 @@ def rebuild() -> None:
         reserve_record_error = repr(exc)
         logger.warning(f"reserve battery record failed, tables left empty: {exc!r}")
         reserve_record_tables = {}
+    yardstick_error = ""
+    try:
+        yardstick_tables = build_yardstick_tables()
+    except Exception as exc:
+        yardstick_error = repr(exc)
+        logger.warning(f"EnergyBench comparison failed, table left empty: {exc!r}")
+        yardstick_tables = {}
 
     logger.info("Building cross-border flows from market_data (PostgreSQL)...")
     flows_tables = build_flows_tables()
@@ -398,6 +409,7 @@ def rebuild() -> None:
         _write_track_record(conn, gas_record_tables, GAS_RECORD_SCHEMAS)
         _write_track_record(conn, battery_record_tables, BATTERY_RECORD_SCHEMAS)
         _write_track_record(conn, reserve_record_tables, RESERVE_RECORD_SCHEMAS)
+        _write_track_record(conn, yardstick_tables, YARDSTICK_SCHEMAS)
         _write_flows(conn, flows_tables)
         _write_generation(conn, generation_tables)
         _write_island(conn, island_tables)
@@ -461,6 +473,10 @@ def rebuild() -> None:
         conn.execute(
             "INSERT OR REPLACE INTO meta VALUES (?, ?)",
             ["track_record_reserve_build_error", reserve_record_error],
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+            ["track_record_yardstick_build_error", yardstick_error],
         )
         conn.execute("COMMIT")
     except Exception:

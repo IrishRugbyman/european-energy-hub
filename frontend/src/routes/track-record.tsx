@@ -49,6 +49,7 @@ import { HubCallsRecord } from '@/components/track/HubCallsRecord'
 import { HeatCallsRecord } from '@/components/track/HeatCallsRecord'
 import { ImbalanceCallsRecord } from '@/components/track/ImbalanceCallsRecord'
 import { WhyThisForecast } from '@/components/track/WhyThisForecast'
+import { Yardstick } from '@/components/track/Yardstick'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 export const Route = createFileRoute('/track-record')({
@@ -156,6 +157,7 @@ function PowerPriceRecord() {
           />
           <WhyThisForecast />
           <MetricsTable s={s} />
+          <Yardstick />
           <Evidence s={s} />
           <CumulativeCrps s={s} />
           <BacktestYears s={s} />

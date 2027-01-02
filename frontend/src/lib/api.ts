@@ -2007,7 +2007,28 @@ export interface ReserveRecordResponse {
   backtest_run_id: string | null
 }
 
+export interface YardstickRow {
+  desk_model: string
+  model: string
+  n_days: number
+  first_day: string
+  last_day: string
+  desk_mae: number
+  mae: number
+  days_closer: number
+  p_holm: number | null
+}
+
+export interface YardstickResponse {
+  built_at: string | null
+  build_error: string | null
+  min_paired_days: number
+  desk_models: string[]
+  rows: YardstickRow[]
+}
+
 export const api = {
+  trackRecordYardstick: () => get<YardstickResponse>('/track-record/yardstick'),
   trackRecordReserve: () => get<ReserveRecordResponse>('/track-record/battery-reserve'),
   trackRecordBattery: () => get<BatteryRecordResponse>('/track-record/battery'),
   trackRecordHubCalls: () => get<HubCallsResponse>('/track-record/hub-calls'),

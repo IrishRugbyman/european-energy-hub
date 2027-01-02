@@ -1,5 +1,18 @@
 # Energy Hub Changelog
 
+## 2027-01-02 - The desk's price forecasts against outside models
+
+- `/track-record` has a card "Against outside models": the desk's live German price forecasts next to those of some 40 public models that
+  EnergyBench (energybench.live, data CC BY 4.0) runs every day at 11:30, before the same auction. Live forecasts only, on the days both
+  sides forecast, in mean absolute error of the hourly price. Table `track_record_yardstick`, `analytics/track_record_yardstick.py`,
+  `/api/track-record/yardstick`; the refresh fetches the day's file first (`energybench`, about 9 seconds).
+- First reading, 15 shared days from 14 December: the headline blend is at 20.6 EUR/MWh, ahead of 24 of 36 models and behind the strongest
+  (`timeh2o_cov`, 13.8, closer on 11 of 15 days). Too few days for a test, which starts at 20 and is adjusted for the number of models (Holm).
+- EnergyBench's own scores are not used. Its German "actual" differs from the auction price on 16 of 94 days, by 4 to 42 EUR/MWh on average;
+  ours equals SMARD's on all 94. On the two such days checked (19 and 28 December) its series is the EXAA 10:15 auction, to the cent.
+- Not on the page: the desk's stored backtest against their live forecasts puts the newer blends ahead of every model. That flatters the
+  desk, whose models were chosen knowing those days.
+
 ## 2027-01-02 - Gas storage rule, forecasts a day earlier, lighter landing page
 
 - `/gas` stated a rule that no longer exists: 90% by 1 November, with steps in August, September and October. Since Regulation (EU)

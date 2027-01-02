@@ -18,6 +18,7 @@ from typing import Any, NamedTuple
 import pandas as pd
 from analytics import track_record_battery as tb
 from analytics import track_record_reserve as trs
+from analytics import track_record_yardstick as yst
 from analytics.freshness import assess
 from analytics.heat_calls import MIN_EVENTS as HEAT_MIN_EVENTS
 from analytics.hub_calls import MIN_SCORED as HC_MIN_SCORED
@@ -359,6 +360,8 @@ from .schemas import (
     WindPriceAnalysisResponse,
     WindPriceBin,
     WindPriceInterpretation,
+    YardstickResponse,
+    YardstickRow,
     ZoneCarbonIntensityResponse,
     ZoneCarbonIntensityRow,
     ZoneCfResponse,
@@ -2575,6 +2578,36 @@ def track_record_battery():
         ],
         curve=_battery_curve(days),
         backtest_run_id=run_id,
+    )
+
+
+@app.get("/api/track-record/yardstick", response_model=YardstickResponse)
+def track_record_yardstick():
+    """The desk's live price forecasts against the EnergyBench models, on the days both forecast.
+
+    Empty-but-valid before the first shared day; ``build_error`` says when the build failed instead.
+    """
+    df = db.query("SELECT * FROM track_record_yardstick ORDER BY mae / desk_mae, model")
+    present = set() if df.empty else set(df["desk_model"])
+    return YardstickResponse(
+        built_at=_meta_val("refreshed_at_track_record"),
+        build_error=_meta_val("track_record_yardstick_build_error") or None,
+        min_paired_days=TR_MIN_PAIRED_DAYS,
+        desk_models=[m for m in yst.DESK_MODELS if m in present],
+        rows=[
+            YardstickRow(
+                desk_model=str(r.desk_model),
+                model=str(r.model),
+                n_days=int(r.n_days),
+                first_day=_tr_str(r.first_day),
+                last_day=_tr_str(r.last_day),
+                desk_mae=float(r.desk_mae),
+                mae=float(r.mae),
+                days_closer=int(r.days_closer),
+                p_holm=_float(r.p_holm),
+            )
+            for r in df.itertuples(index=False)
+        ],
     )
 
 
